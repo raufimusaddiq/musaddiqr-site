@@ -1,4 +1,4 @@
-import {createWorkflows} from '/assets/workflows.js?v=b2b5997be5'
+import {createWorkflows} from '/assets/workflows.js?v=aea86cf1be'
 
 const $ = selector => document.querySelector(selector)
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')

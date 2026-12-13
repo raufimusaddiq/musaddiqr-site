@@ -440,22 +440,21 @@ const cast=pool.map(kind=>({kind,offset:Math.random()*tau}))
 function flyers(m,width,height,{time,x,y,depth,reading,departure}){
   if(departure<=0)return
   const portrait=width<height
-  const visible=portrait?2:4
   const show=smooth(departure)
-  for(let i=0;i<visible;i++){
+  for(let i=0;i<4;i++){
     const {kind,offset}=cast[i]
     const side=i%2?1:-1, row=i<2?1:-1
     const t=offset+time*(i%2?tau/7:tau/8.75)+depth*(1+i*.2)
     const orbit=.5+.5*cos(t)
-    const size=(.57+.34*orbit)*(portrait?1.04:1)*show*(1-.61*reading)
+    const size=(.57+.34*orbit)*(portrait?Math.min(.91,height/25):1)*show*(1-.61*reading)
     let u=side*(.374+.052*sin(t)), v=row*(.227+.074*cos(t*.8))
     if(portrait){
-      u=.22*side+.10*sin(t)
-      v=side*(.318+.026*cos(t))
+      u=.258*side+.085*sin(t)
+      v=row*(.312+.016*cos(t))
     }
     const repel=Math.exp(-22*((u-x)**2+(v+y)**2))
     u=mix(u,side*.472,reading)+side*repel*.038
-    v+=.035*sin(depth*2+offset)-.035*y
+    v+=(portrait?.012:.035)*(sin(depth*2+offset)-y)
     const zoom=1+(1-show)*.45
     u=side*Math.min(Math.abs(u),.5-size*1.82/width)
     m.pose(width*u*zoom,height*v*zoom,0,size,.27*sin(t)+side*.22,.54*cos(t)-x*.54,.27*sin(t)+.18,()=>{
