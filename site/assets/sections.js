@@ -188,7 +188,7 @@ let phase=0, progress=0, pointerX=0, pointerY=0, yaw=0, tilt=0, chapter=0
 let clock=0
 const samples=4
 const touchScreen=matchMedia('(pointer: coarse)')
-let scrolling=false, settleTimer
+let scrolling=false, settleTimer, touchLayout
 const pendingResizes=new Set()
 const onTouch=()=>touchScreen.matches||navigator.maxTouchPoints>0
 const intro=$('.intro'), work=$('#work'), contact=$('#contact')
@@ -313,7 +313,7 @@ async function sculpture(){
     }
     function resize(){
       // Safari changes its visual viewport as the address bar collapses.
-      // Keep the last frame instead of reallocating textures mid-gesture.
+      // Keep drawing at the current size instead of reallocating textures.
       if(scrolling){
         pendingResizes.add(resize)
         return
@@ -355,7 +355,7 @@ async function sculpture(){
 
 function frame(now){
   request=undefined
-  if(scrolling||document.hidden||!views.some(view=>view.active))return
+  if(document.hidden||!views.some(view=>view.active))return
   if(!paused){
     request=requestAnimationFrame(frame)
     // Follow the browser's display cadence, including ProMotion frames.
@@ -380,7 +380,7 @@ function frame(now){
   views.forEach(view=>{if(view.active)view.draw()})
 }
 function refresh(){
-  if(request===undefined&&!scrolling&&!document.hidden)request=requestAnimationFrame(frame)
+  if(request===undefined&&!document.hidden)request=requestAnimationFrame(frame)
 }
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){
@@ -458,13 +458,46 @@ function selectProject(current){
   selected=current
 }
 
+// Measure once per layout change. During a swipe only the native scroll
+// offset changes, so the shader can follow it without a layout read.
+function syncTouchScene(y){
+  const {height,workTop,contactTop,centres}=touchLayout
+  focus=ease((y+height*.95-workTop)/(height*.55))
+  ending=ease((y+height-contactTop)/(height*.72))
+  sceneDepth=reduced.matches?0:y/height
+  const centre=y+height*.52
+  let current=0
+  while(current<centres.length-1&&centre>(centres[current]+centres[current+1])*.5)current++
+  const next=centre<centres[current]?current-1:current+1
+  const span=Math.abs(centres[next]-centres[current])||height
+  chapter=Math.min(centres.length+1,Math.max(0,1+current+(centre-centres[current])/span))
+  selectProject(current)
+  document.body.classList.toggle('reading',y>height*.25)
+}
+
 function scroll(){
   if(restoring)return
   if(scrollY>0)reveal()
   const h=innerHeight
+  if(onTouch()){
+    const y=scrollY
+    touchLayout={
+      height:h,
+      workTop:work.getBoundingClientRect().top+y,
+      contactTop:contact.getBoundingClientRect().top+y,
+      centres:projects.map(project=>{
+        const box=project.getBoundingClientRect()
+        return y+box.top+box.height/2
+      })
+    }
+    progress=0
+    syncTouchScene(y)
+    if(paused)refresh()
+    return
+  }
   // Complete the layout reads before moving any of the sections.
   const top=flight.getBoundingClientRect().top
-  const native=onTouch()||reduced.matches
+  const native=reduced.matches
   progress=native?0:limit((-top-.55*h)/Math.max(1,flight.offsetHeight-hero.offsetHeight-.55*h))
   focus=ease((.95-work.getBoundingClientRect().top/h)/.55)
   ending=ease((1-contact.getBoundingClientRect().top/h)/.72)
@@ -550,33 +583,24 @@ function settle(){
   scrolling=false
   pendingResizes.forEach(resize=>resize())
   pendingResizes.clear()
-  previous=performance.now()
   scroll()
   refresh()
 }
 function onScroll(){
-  if(!onTouch()||restoring)return scroll()
+  if(!onTouch()||restoring||!touchLayout)return scroll()
+  const y=scrollY
+  if(opening&&y>0)reveal()
   if(!scrolling){
     scrolling=true
     drag=null
     spin=velocity=0
-    // If the first swipe dismisses the intro, paint its final pose once.
-    // Otherwise the ray would remain behind the text until scrollend.
-    if(opening&&scrollY>0)reveal()
-    if(!opening&&departure<1){
-      departure=1
-      if(views[0]?.active)views[0].draw()
-    }
   }
+  syncTouchScene(y)
+  if(paused)refresh()
   clearTimeout(settleTimer)
   settleTimer=setTimeout(settle,145)
 }
 new ResizeObserver(()=>{if(!scrolling)scroll()}).observe($('.gallery'))
-const activeProject=new IntersectionObserver(entries=>{
-  if(!onTouch())return
-  for(const entry of entries)if(entry.isIntersecting)selectProject(projects.indexOf(entry.target))
-},{rootMargin:'-45% 0px -45% 0px'})
-projects.forEach(project=>activeProject.observe(project))
 layout()
 $('.switches').hidden=false
 replay()
