@@ -458,6 +458,31 @@ function selectProject(current){
   selected=current
 }
 
+// Give each project its own entrance using only transform and opacity.
+// The untransformed article centres are cached outside the swipe handler.
+const touchPoses=[
+  t=>`rotateY(${t*52}deg)`,
+  t=>`rotateZ(${-20*t}deg) scale(${1-.32*t})`,
+  t=>`translateX(${t*24}%) rotateY(${-25*t}deg)`,
+  t=>`rotateX(${t*36}deg) rotateZ(${-6*t}deg)`,
+  t=>`translateY(${t*10}%) rotateX(${-32*t}deg)`,
+  t=>`scaleX(${1-.45*t}) rotateZ(${t*7}deg)`
+]
+function animateTouchScreens(y){
+  const {height,centres}=touchLayout
+  screens.forEach((screen,i)=>{
+    const distance=(centres[i]-y)/height
+    const enter=ease((distance-.58)/.62)
+    const exit=ease((.38-distance)/.5)
+    const pose=enter-exit
+    if(lastPosition[i]===pose)return
+    lastPosition[i]=pose
+    screen.style.transform=pose===0?'none':
+      `perspective(1000px) translate3d(0,${pose*12}%,0) ${touchPoses[i](enter)} scale(${1-.1*enter-.16*exit})`
+    screen.style.opacity=1-.5*enter-.55*exit
+  })
+}
+
 // Measure once per layout change. During a swipe only the native scroll
 // offset changes, so the shader can follow it without a layout read.
 function syncTouchScene(y){
@@ -472,6 +497,7 @@ function syncTouchScene(y){
   const span=Math.abs(centres[next]-centres[current])||height
   chapter=Math.min(centres.length+1,Math.max(0,1+current+(centre-centres[current])/span))
   selectProject(current)
+  if(!reduced.matches)animateTouchScreens(y)
   document.body.classList.toggle('reading',y>height*.25)
 }
 
@@ -561,12 +587,13 @@ addEventListener('keydown',event=>{
 function layout(){
   const moving=!reduced.matches&&!onTouch()
   document.documentElement.classList.toggle('moving',moving)
+  lastPosition.length=0
+  screens.forEach(screen=>screen.style.removeProperty('opacity'))
   if(!moving){
     intro.style.removeProperty('transform')
     intro.style.removeProperty('opacity')
     intro.inert=false
     lastProgress=-1
-    lastPosition.length=0
     projects.forEach((project,i)=>{
       screens[i].style.removeProperty('transform')
       screens[i].style.removeProperty('clip-path')
