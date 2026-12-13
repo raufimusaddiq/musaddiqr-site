@@ -1,9 +1,16 @@
 # musaddiqr-site
 
-The static portfolio at `musaddiqr.com`: one HTML page, one stylesheet, one small
-script that fetches the stat strip, two self-hosted fonts, and two rendered motion
-pieces. No build step, no framework, no bundler. Design direction lives in
-[DESIGN.md](DESIGN.md).
+Signal Mountain, the static portfolio at `musaddiqr.com`. Serve `site/` on localhost
+or HTTPS. The WebGPU artwork and Rust ledger demo are progressive enhancements.
+The compiled WebAssembly and static sculpture capture ship with the page.
+
+To rebuild the simulation after editing `scripts/echo.rs`:
+
+```sh
+rustup target add wasm32-unknown-unknown
+rustc --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=z -C panic=abort -C strip=symbols scripts/echo.rs -o site/assets/echo.wasm
+sh scripts/stamp-assets.sh
+```
 
 Served by its own `caddy:2-alpine` container running `file_server`.
 
@@ -11,19 +18,33 @@ Served by its own `caddy:2-alpine` container running `file_server`.
 
 ```
 site/index.html              the whole page
-site/assets/style.css        the whole stylesheet
-site/assets/app.js           the only script: host stats, the work-flow diagram, nav scrolling and reveal
+site/assets/sections.css     homepage layout and responsive typography
+site/assets/sections.js      scroll choreography, renderer and simulation controls
+site/assets/terrain.wgsl     full-viewport liquid contour renderer
+site/assets/workflows.js     shared 3D parts, six agent workflows and flying objects
+site/assets/workflows.wgsl   instanced WebGPU geometry, materials and lettering
+site/assets/principles.wgsl  manta opening
+site/assets/manta-og.jpg     1200×630 Open Graph and Twitter preview
+site/assets/musaddiqr-story.jpg 1080×1920 Instagram Story with QR link
+site/assets/style.css        shared base for privacy and terms
 site/assets/stats.json       generated on the host by collect-stats.sh; git-ignored
-site/assets/favicon.svg, favicon-32.png, apple-touch-icon.png, site/favicon.ico   tab icons
-site/assets/og.png           1200x630 share image (Open Graph and Twitter card), rendered from scripts/og/og.html
+site/assets/manta.svg, manta-180.png, site/favicon.ico   header, tab and home screen icons
 site/robots.txt, sitemap.xml crawl hints; bump <lastmod> in the sitemap when the page changes
-site/assets/fonts/*.woff2    Space Grotesk (300–700), the only typeface
+site/assets/fonts/*.woff2    Space Grotesk and Dela Gothic One
 scripts/collect-stats.sh     the generator for stats.json
-scripts/og/render.sh         re-renders og.png with headless Chrome; then update the ?v= on og:image
+scripts/og/render.sh         render the share images and posters in Chrome with WebGPU
 compose.yml                  the one service, on idx_default
 motion/src/                  two Remotion compositions
 motion/out/                  projects.mp4, agents.mp4 and their posters
 ```
+
+## Share artwork
+
+Run `python scripts/og/render.py` with Chrome and the Python packages `playwright`,
+`qrcode` and `Pillow` installed. It uses the site’s shaders and fonts. Run
+`sh scripts/stamp-assets.sh` after rendering to refresh the asset URLs.
+The Story image carries `https://musaddiqr.com/` as text and a QR code.
+The publisher adds Instagram’s tappable Link sticker inside the Story editor.
 
 ## Serving
 
@@ -49,10 +70,9 @@ Installing the Caddy block first means Caddy issues a certificate for a site who
 upstream does not exist yet, so the domain serves and immediately answers `502`,
 worse than the current `525`, and a failed issuance costs a rate-limited retry.
 
-## stats.json
+## Legacy stats.json (not loaded on the homepage)
 
-Every number on the page comes from `GET /assets/stats.json`, served by this same
-container, or the card is **absent**: never zero, never a hardcoded fallback.
+The old stats collector can still be run independently.
 
 ```sh
 BASELINE=/path/on/the/host/baseline-hosts-YYYYMMDD.txt scripts/collect-stats.sh

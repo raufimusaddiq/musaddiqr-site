@@ -1,0 +1,77 @@
+struct Frame {
+  phase:f32, progress:f32, yaw:f32, tilt:f32,
+  reserved:vec3f, aspect:f32,
+  trail:array<vec4f,6>, reading:f32, end:f32, speed:f32, depth:f32,
+  pixels:vec2f, scene:f32, seed:f32, departure:vec4f
+}
+@group(0) @binding(0) var<uniform> s:Frame;
+const tau=6.2831853;
+fn rot(a:f32)->mat2x2f{return mat2x2f(cos(a),sin(a),-sin(a),cos(a));}
+
+struct Ray {
+  @builtin(position) position:vec4f,
+  @location(0) uv:vec2f,
+  @location(1) coord:vec3f,
+  @location(2) info:vec2f
+}
+// The five tendrils use a thinner grid behind the main wing surface.
+@vertex fn fly(@builtin(vertex_index) vertexID:u32,@builtin(instance_index) id:u32)->Ray{
+  let cell=vertexID/6u;
+  let corner=array(0u,1u,2u,2u,1u,3u)[vertexID%6u];
+  let u=(f32(cell/64u+corner%2u)/select(192.,2.,id>0u)-.5)*2.;
+  let v=f32(cell%64u+corner/2u)/64.;
+  let wing=abs(u);
+  let t=tau*s.phase+.045*s.seed;
+  let beat=t*6.+6.*wing-2.*v;
+  let chord=pow(max(.001,1.-wing),1.22);
+  let snout=.57-.43*wing+.19*exp(-pow(abs(wing-.13)*19.,2.));
+  let swim=.25*wing*sin(beat)+.06*sin(13.*wing+t*4.)*v;
+  var p=vec3f(u*1.15,snout-v*(1.08*chord+.035)+swim,.48*wing*sin(beat-1.2)+.23*chord*sin(v*3.14));
+  if(id>0u){
+    let i=f32(id)-3.;
+    let x=.044*i*(1.-v)+.29*v*sin(v*5.+t*4.+i*.34);
+    p=vec3f(x+u*(.017-.014*v),-.22-1.65*v+.012*i,.14*cos(v*7.+t*4.));
+  }
+  let bank=rot(-.18+.15*sin(3.*t)+.15*s.yaw);
+  let yz=rot(.27*cos(t*2.)+s.tilt*.5)*p.yz;
+  let pos=bank*vec2f(p.x,yz.x)/(1.-yz.y*.36);
+  let metric=vec2f(max(1.,s.aspect),max(1.,1./s.aspect));
+  let leave=smoothstep(0.,1.,s.departure.x);
+  let anchor=vec2f(.06*s.yaw,.13+.028*sin(t*2.)-.11*s.tilt+leave*1.7);
+  let size=mix(.65,.635,smoothstep(1.,1.5,s.aspect));
+  let travel=pos*size*(1.+.45*leave)/metric;
+  return Ray(vec4f(anchor+travel,0.,1.),vec2f(u,v),p,vec2f(t,f32(id)));
+}
+@fragment fn shade(f:Ray)->@location(0) vec4f{
+  let a=abs(f.uv.x);
+  let v=f.uv.y;
+  let t=f.info.x;
+  let normal=normalize(cross(dpdx(f.coord),dpdy(f.coord)));
+  let spot=length((vec2f(a,v)-vec2f(.46,.42))*vec2f(1.,.52));
+  let irisAA=1.-smoothstep(1.,3.14,fwidth(spot)*120.);
+  let ribAA=1.-smoothstep(1.,3.14,fwidth(a)*132.);
+  let pearl=vec3f(1.,.97,.83);
+  let gold=vec3f(1.,.79,.37);
+  let coral=vec3f(1.,.25,.16);
+  let edge=mix(pearl,gold,smoothstep(.2,.9,a));
+  let core=vec3f(.98,.28,.27);
+  if(f.info.y>.5){
+    let pulse=.55+.45*cos(t*5.-v*16.+f.info.y*.65);
+    let thread=mix(edge,coral,smoothstep(.48,.84,v));
+    return vec4f(mix(thread,vec3f(1.),pulse*.65),(1.-v)*(.54+.46*pulse)*(1.-s.departure.x));
+  }
+  let shell=sin(a*34.-v*9.+2.*sin(4.*a+v*6.)+t*2.);
+  let veins=pow(max(0.,shell),12.);
+  let gleam=pow(abs(dot(normal,normalize(vec3f(-.6,.5,.7)))),5.);
+  let hue=.47+.31*sin(11.*a-5.*v+t*2.)+.22*cos(v*12.+t);
+  let rim=pow(1.-min(v,1.-v)*2.,9.);
+  var color=mix(core,edge,hue)*(.66+.4*abs(normal.z))+veins*.21+gleam*.42;
+  color=mix(color,pearl,exp(-a*7.)*.93);
+  let iris=.5+.5*cos(spot*120.-t*4.)*irisAA;
+  let eyespot=mix(vec3f(.09,.028,.18),vec3f(.16,.98,.99),iris);
+  color=mix(color,eyespot,1.-smoothstep(.114,.165,spot));
+  let warm=smoothstep(.60,.91,a)*.92+smoothstep(.82,1.,v)*.38;
+  color=mix(color,coral*(.87+.35*veins),min(1.,warm)*(.53+.31*rim));
+  color+=pearl*rim*.74+pow(max(0.,cos(a*132.+sin(17.*v))),12.)*.18*v*ribAA;
+  return vec4f(color,.99*(1.-s.departure.x));
+}

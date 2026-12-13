@@ -2,8 +2,7 @@
 # Re-stamp the two asset references in site/index.html with a short content hash.
 # Cloudflare caches /assets/* for 4h while the HTML is dynamic, so the ?v= in the
 # HTML is the only thing that makes an edited stylesheet or script reach a reader
-# immediately. Run after any change to site/assets/style.css, site/assets/app.js
-# or a re-render in motion/out.
+# immediately. Re-run after changing the section renderer, simulation or styles.
 #
 # Usage: scripts/stamp-assets.sh [repo-root]
 #   With no argument the repo root is resolved from this script's own location,
@@ -15,22 +14,26 @@ index="$root/site/index.html"
 
 [ -f "$index" ] || { echo "stamp-assets: no index.html at $index" >&2; exit 1; }
 [ -f "$root/site/assets/style.css" ] || { echo "stamp-assets: no site/assets/style.css under $root" >&2; exit 1; }
-[ -f "$root/site/assets/app.js" ] || { echo "stamp-assets: no site/assets/app.js under $root" >&2; exit 1; }
-
+stamp() {
+  file=$1
+  target=$2
+  test -f "$root/site/assets/$file"
+  grep -Fq "assets/$file" "$target"
+  hash=$(sha256sum "$root/site/assets/$file" | cut -c1-10)
+  sed -i -E "s|assets/$file([?]v=[0-9a-f]+)?|assets/$file?v=$hash|g" "$target"
+}
+stamp principles.wgsl "$root/site/assets/sections.js"
+stamp workflows.wgsl "$root/site/assets/workflows.js"
+stamp workflows.js "$root/site/assets/sections.js"
+stamp terrain.wgsl "$root/site/assets/sections.js"
+stamp echo.wasm "$root/site/assets/sections.js"
+stamp manta-og.jpg "$index"
+stamp musaddiqr-story.jpg "$index"
+stamp opening.webp "$root/site/assets/sections.css"
+stamp terrain.webp "$root/site/assets/sections.css"
+stamp sections.js "$index"
+stamp sections.css "$index"
 css=$(sha256sum "$root/site/assets/style.css" | cut -c1-10)
-js=$(sha256sum "$root/site/assets/app.js" | cut -c1-10)
-
-# Both references must be present; stamping half the page is worse than failing.
-grep -q 'assets/style\.css' "$index" || { echo "stamp-assets: $index has no assets/style.css reference" >&2; exit 1; }
-grep -q 'assets/app\.js' "$index" || { echo "stamp-assets: $index has no assets/app.js reference" >&2; exit 1; }
-
-# The existing ?v= is replaced, never appended, so a second run is a no-op.
-sed -i \
-  -e "s|assets/style\.css\(\?v=[0-9a-f]*\)\{0,1\}|assets/style.css?v=$css|g" \
-  -e "s|assets/app\.js\(\?v=[0-9a-f]*\)\{0,1\}|assets/app.js?v=$js|g" \
-  "$index"
-
-printf 'style.css?v=%s\napp.js?v=%s\n' "$css" "$js"
 
 # The legal pages (/privacy/, /terms/) share style.css and add legal.css.
 legal=$(sha256sum "$root/site/assets/legal.css" | cut -c1-10)
