@@ -53,6 +53,7 @@ def main():
         logo.resize((180, 180), Image.Resampling.LANCZOS).save(ASSETS / 'manta-180.png')
         for kind in ['opening', 'terrain']:
             capture(kind, 1440, 900).save(ASSETS / f'{kind}.webp', quality=93)
+        capture('opening', 645, 1398).save(ASSETS / 'opening-mobile.webp', quality=82)
         for kind, width, height, filename in [
             ('og', 1200, 630, 'manta-og.jpg'),
             ('story', 1080, 1920, 'musaddiqr-story.jpg'),

@@ -73,12 +73,13 @@ fn circle(theta:f32)->vec2f{ return vec2f(cos(theta),sin(theta)); }
 @fragment fn finish(s:Surface)->@location(0) vec4f{
   let kind=s.material.w;
   let tint=s.material.rgb;
-  let du=dpdx(s.uv)/8.;
-  let dv=dpdy(s.uv)/8.;
+  let tileSize=vec2f(256.,96.)/vec2f(textureDimensions(lettering));
+  let du=dpdx(s.uv)*tileSize;
+  let dv=dpdy(s.uv)*tileSize;
   if(kind<0.){
     let index=-kind-1.;
     let tile=vec2f(index-floor(index/8.)*8.,floor(index/8.));
-    let coverage=textureSampleGrad(lettering,ink,(tile+s.uv)/8.,du,dv).a;
+    let coverage=textureSampleGrad(lettering,ink,(tile+s.uv)*tileSize,du,dv).a;
     if(coverage<.04){discard;}
     return vec4f(tint,coverage);
   }

@@ -24,10 +24,12 @@ fn height(p:vec2f,t:f32)->f32{
   let p=screen*vec2f(max(1.,world.aspect),max(1.,1./world.aspect));
   let t=world.phase*6.283185;
   var flow=vec2f(0.);
-  for(var i=0;i<6;i++){
-    let w=world.wake[i];
-    let d=p-w.xy;
-    flow+=exp(-dot(d,d)*3.8)*(w.zw+vec2f(-d.y,d.x)*length(w.zw)*2.);
+  if(world.reserved.x>0.){
+    for(var i=0;i<6;i++){
+      let w=world.wake[i];
+      let d=p-w.xy;
+      flow+=exp(-dot(d,d)*3.8)*(w.zw+vec2f(-d.y,d.x)*length(w.zw)*2.);
+    }
   }
   let dive=sin(world.progress*3.14159);
   let angle=.23*sin(t)+.85*world.progress+world.depth*.33+world.velocity*.25;

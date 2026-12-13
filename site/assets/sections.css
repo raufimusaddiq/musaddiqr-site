@@ -8,7 +8,10 @@ main{overflow:clip;position:relative}
 #world{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;background:var(--paper) url(/assets/terrain.webp?v=a42aa1ea11) center/100% 100% no-repeat}
 body.static #world{position:absolute}
 :is(.arriving,.opening) #world:not([data-renderer]){background-image:url(/assets/opening.webp?v=694798674c)}
-.rules canvas:not([data-renderer]){background:var(--poster) center/contain no-repeat}
+@media(max-width:600px) and (orientation:portrait){
+  :is(.arriving,.opening) #world:not([data-renderer]){background-image:url(/assets/opening-mobile.webp?v=87cf44540e);background-size:cover}
+}
+body.static .rules canvas,.static-studies .rules canvas{background:var(--poster) center/contain no-repeat}
 .rules>div:nth-child(1){--poster:url(handoff.webp)}
 .rules>div:nth-child(2){--poster:url(missions.webp)}
 .rules>div:nth-child(3){--poster:url(schedule.webp)}
@@ -49,7 +52,12 @@ body:not(.opening) .intro{animation:arrive .65s cubic-bezier(.16,.8,.23,1)}
 @keyframes arrive{from{translate:0 26px;scale:.86;opacity:0}to{translate:0 0;scale:1}}
 @media(prefers-reduced-motion:reduce){body:not(.opening) :is(.intro,header,.transport){animation:none}}
 h1{font-size:min(10vw,15vh);line-height:.97}
-body:after{content:"";position:fixed;inset:0;background:url(grain.png);opacity:.065;pointer-events:none;mix-blend-mode:multiply;z-index:4}
+@media(pointer:fine){
+  body:after{content:"";position:fixed;inset:0;background:url(grain.png);opacity:.065;pointer-events:none;mix-blend-mode:multiply;z-index:4}
+}
+@media(pointer:coarse){
+  .moving .intro{will-change:transform,opacity}
+}
 .intro{position:relative;z-index:1;transform-origin:center}
 .intro p{font-size:clamp(18px,1.48vw,28px);letter-spacing:-.025em;max-width:34ch;line-height:1.35;margin:1.65em auto}
 .enter{font-size:clamp(16px,1.2vw,22px)}

@@ -33,7 +33,7 @@ async function makeLabels(device){
     ctx.restore()
   })
   const image=device.createTexture({
-    size:[sheet.width,768],format:'rgba8unorm',mipLevelCount:5,
+    size:[sheet.width,sheet.height],format:'rgba8unorm',mipLevelCount:5,
     usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST|GPUTextureUsage.RENDER_ATTACHMENT
   })
   let level=sheet
@@ -53,7 +53,7 @@ async function makeLabels(device){
 const stride=20, maxParts=256
 export async function createWorkflows(device,format,samples){
   const [code,atlas]=await Promise.all([
-    fetch('/assets/workflows.wgsl?v=004bd580aa').then(response=>response.text()),makeLabels(device)
+    fetch('/assets/workflows.wgsl?v=c8c54a7a6e').then(response=>response.text()),makeLabels(device)
   ])
   const module=device.createShaderModule({code})
   const pipeline=await device.createRenderPipelineAsync({
@@ -66,9 +66,12 @@ export async function createWorkflows(device,format,samples){
     depthStencil:{format:'depth24plus',depthWriteEnabled:true,depthCompare:'less'}
   })
   const indices=[]
-  for(let j=0;j<16;j++)for(let i=0;i<64;i++){
-    const v=j*65+i
-    indices.push(v,v+1,v+65,v+65,v+1,v+66)
+  // Sample the same grid at half density for the smaller touch canvases.
+  // Preserve the vertex IDs so the shader and the bevel positions match.
+  const strideUV=matchMedia('(pointer: coarse)').matches?2:1
+  for(let j=0;j<16;j+=strideUV)for(let i=0;i<64;i+=strideUV){
+    const v=j*65+i, right=v+strideUV, below=v+65*strideUV
+    indices.push(v,right,below,right,below,below+strideUV)
   }
   const grid=device.createBuffer({size:indices.length*2,usage:GPUBufferUsage.INDEX|GPUBufferUsage.COPY_DST})
   device.queue.writeBuffer(grid,0,new Uint16Array(indices))
@@ -84,7 +87,7 @@ export async function createWorkflows(device,format,samples){
     ]})
     return (pass,aspect,state)=>{
       const {study,time,x,y}=state
-    const width=study===-1?Math.max(12,12*aspect):study===6?Math.max(12,3.9*aspect):12
+      const width=study===-1?Math.max(12,12*aspect):study===6?Math.max(12,3.9*aspect):12
       const height=width/aspect
       scene.reset()
       if(study===-1)flyers(scene,width,height,state)

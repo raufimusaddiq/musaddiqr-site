@@ -1,4 +1,4 @@
-import {createWorkflows} from '/assets/workflows.js?v=cc70ccb2fd'
+import {createWorkflows} from '/assets/workflows.js?v=b2b5997be5'
 
 const $ = selector => document.querySelector(selector)
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -159,10 +159,12 @@ const screens=projects.map((project,i)=>{
   const link=links[i]
   const title=link.textContent
   link.setAttribute('aria-label',title)
-  const thumbnail=image?image.cloneNode(false):document.createElement('b')
+  const thumbnail=image?new Image():document.createElement('b')
   if(image){
     thumbnail.alt=''
-    thumbnail.loading='eager'
+    thumbnail.loading='lazy'
+    thumbnail.decoding='async'
+    thumbnail.src=image.src.replace(/\.webp$/, '-thumb.webp')
   }else thumbnail.textContent='</>'
   const caption=document.createElement('span')
   caption.textContent=title
@@ -185,6 +187,14 @@ let focus=0, ending=0, velocity=0, lastScroll=0, sceneDepth=0
 let phase=0, progress=0, pointerX=0, pointerY=0, yaw=0, tilt=0, chapter=0
 let clock=0
 const samples=4
+const touchScreen=matchMedia('(pointer: coarse)')
+let scrolling=false, settleTimer
+const pendingResizes=new Set()
+const onTouch=()=>touchScreen.matches||navigator.maxTouchPoints>0
+const intro=$('.intro'), work=$('#work'), contact=$('#contact')
+const copies=projects.map(project=>project.querySelector('.copy'))
+const lastPosition=[]
+let selected=-1, lastProgress=-1
 let paused=reduced.matches, request, previous=0
 let drag=null,spin=0
 const views=[]
@@ -197,7 +207,11 @@ async function sculpture(){
   if(!adapter) return
   const device=await adapter.requestDevice()
   const format=navigator.gpu.getPreferredCanvasFormat()
-  const sky=device.createShaderModule({code:await (await fetch('/assets/terrain.wgsl?v=dea925cbcd')).text()})
+  const [skySource,raySource]=await Promise.all([
+    fetch('/assets/terrain.wgsl?v=0da79e27bd').then(r=>r.text()),
+    fetch('/assets/principles.wgsl?v=7dd3010499').then(r=>r.text())
+  ])
+  const sky=device.createShaderModule({code:skySource})
   const sceneryLayout=device.createPipelineLayout({bindGroupLayouts:[
     device.createBindGroupLayout({entries:[{binding:0,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,buffer:{type:'uniform'}}]})
   ]})
@@ -207,7 +221,7 @@ async function sculpture(){
     depthStencil:{format:'depth24plus',depthWriteEnabled:false,depthCompare:'always'},
     fragment:{module:sky,entryPoint:'fragment',targets:[{format}]}
   })
-  const agents=device.createShaderModule({code:await (await fetch('/assets/principles.wgsl?v=7dd3010499')).text()})
+  const agents=device.createShaderModule({code:raySource})
   const objects=await device.createRenderPipelineAsync({
     layout:sceneryLayout,
     vertex:{module:agents,entryPoint:'fly'},
@@ -220,6 +234,7 @@ async function sculpture(){
     primitive:{topology:'triangle-list'}
   })
   const makeScene=await createWorkflows(device,format,samples).catch(error=>{
+    document.body.classList.add('static-studies')
     console.warn('Static agent illustrations',error)
   })
   orbits.hidden=!makeScene
@@ -245,7 +260,8 @@ async function sculpture(){
     target.refs++
     return target
   }
-  const buffer=device.createBuffer({size:176,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
+  const uniforms=new Float32Array(44)
+  const buffer=device.createBuffer({size:uniforms.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
   const group=device.createBindGroup({layout:landscape.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer}}]})
   for(const canvas of [main,orbits,...studies]){
     const world=canvas===main
@@ -264,8 +280,11 @@ async function sculpture(){
         depthStencilAttachment:{view:target.depth,depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'discard'}
       })
       if(world){
-        const values=[phase,progress,yaw,tilt,0,0,0,aspect]
-        device.queue.writeBuffer(buffer,0,new Float32Array([...values,...wake,focus,ending,velocity,sceneDepth,canvas.width,canvas.height,chapter,flightSeed,departure,0,0,0]))
+        const disturbed=wake.some((value,i)=>i%4>=2&&Math.abs(value)>.0001)
+        uniforms.set([phase,progress,yaw,tilt,Number(disturbed),0,0,aspect])
+        uniforms.set(wake,8)
+        uniforms.set([focus,ending,velocity,sceneDepth,canvas.width,canvas.height,chapter,flightSeed,departure],32)
+        device.queue.writeBuffer(buffer,0,uniforms)
         pass.setPipeline(landscape)
         pass.setBindGroup(0,group)
         pass.draw(3)
@@ -285,7 +304,7 @@ async function sculpture(){
       }
       pass.end()
       device.queue.submit([encoder.finish()])
-      canvas.dataset.renderer='webgpu'
+      if(!canvas.dataset.renderer)canvas.dataset.renderer='webgpu'
     }}
     views.push(view)
     const release=()=>{
@@ -293,9 +312,18 @@ async function sculpture(){
       target=null
     }
     function resize(){
+      // Safari changes its visual viewport as the address bar collapses.
+      // Keep the last frame instead of reallocating textures mid-gesture.
+      if(scrolling){
+        pendingResizes.add(resize)
+        return
+      }
       const width=canvas.clientWidth,height=canvas.clientHeight
+      // Reserve device-resolution rendering for text. The fluid field is
+      // fill-rate bound on high-DPR phones, even when no project is visible.
       const budget=world?3840000:1800000
-      const scale=Math.min(3,Math.max(world?1.15:2,devicePixelRatio),
+      const maxScale=onTouch()?(world?1.5:2):3
+      const scale=Math.min(maxScale,Math.max(world?1.15:2,devicePixelRatio),
         Math.sqrt(budget/Math.max(1,width*height)),device.limits.maxTextureDimension2D/Math.max(width,height,1))
       const w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale))
       if(canvas.width===w&&canvas.height===h)return
@@ -312,7 +340,7 @@ async function sculpture(){
       view.active=entry.isIntersecting
       if(!view.active)release()
       refresh()
-    },{rootMargin:'100px'}).observe(canvas)
+    },{rootMargin:onTouch()?'0px':'100px'}).observe(canvas)
   }
   $('.controls').hidden=false
   device.lost.then(()=>{
@@ -326,11 +354,12 @@ async function sculpture(){
 }
 
 function frame(now){
-  if(!views.some(view=>view.active))return
+  request=undefined
+  if(scrolling||document.hidden||!views.some(view=>view.active))return
   if(!paused){
     request=requestAnimationFrame(frame)
-    if(now-previous<(innerWidth<800?31:15))return
-    const dt=Math.min(.05,(now-previous)/1000)
+    // Follow the browser's display cadence, including ProMotion frames.
+    const dt=Math.max(0,Math.min(.05,(now-previous)/1000))
     clock+=dt
     if(!opening)departure=limit(departure+dt*1.7)
     if(!drag)phase=(phase+dt*(1/35+spin)+1)%1
@@ -342,15 +371,26 @@ function frame(now){
     wake[3]*=Math.exp(-13*dt)
     yaw+=(pointerX-yaw)*dt*4
     tilt+=(pointerY-tilt)*dt*4
-    if(document.activeElement!==slider)slider.value=Math.round(phase*1000)
+    if(!opening&&!document.body.classList.contains('reading')&&document.activeElement!==slider){
+      const value=Math.round(phase*1000)
+      if(slider.valueAsNumber!==value)slider.value=value
+    }
     previous=now
   }
   views.forEach(view=>{if(view.active)view.draw()})
 }
 function refresh(){
-  cancelAnimationFrame(request)
-  request=requestAnimationFrame(frame)
+  if(request===undefined&&!scrolling&&!document.hidden)request=requestAnimationFrame(frame)
 }
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){
+    cancelAnimationFrame(request)
+    request=undefined
+  }else{
+    previous=performance.now()
+    refresh()
+  }
+})
 function setPaused(value){
   paused=value
   if(paused){spin=0;wake.fill(0);elapsed=1;if(!opening)departure=1}
@@ -363,12 +403,19 @@ slider.oninput=()=>{phase=slider.valueAsNumber/1000;setPaused(true)}
 for(const element of [document.body]){
   element.onpointerdown=e=>{
     if(!e.isPrimary || e.button!==0 || e.target.closest('a,button,input,label,dialog,form,article,footer'))return
-    element.setPointerCapture(e.pointerId)
-    drag={id:e.pointerId,x:e.clientX,y:e.clientY,t:e.timeStamp,start:e.clientX}
+    if(e.pointerType==='mouse')element.setPointerCapture(e.pointerId)
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,t:e.timeStamp,start:e.clientX,tracking:e.pointerType==='mouse'}
     spin=0
   }
   element.onpointermove=e=>{
-    if(!e.isPrimary)return
+    if(!e.isPrimary||scrolling)return
+    if(drag?.id===e.pointerId&&!drag.tracking){
+      const dx=Math.abs(e.clientX-drag.start)
+      const dy=Math.abs(e.clientY-drag.y)
+      if(dy>dx&&dy>5)drag=null
+      if(!drag||dx<6)return
+      drag.tracking=true
+    }
     const r=main.getBoundingClientRect()
     const held=drag?.id===e.pointerId
     const dx=held?e.clientX-drag.x:e.movementX
@@ -404,21 +451,25 @@ for(const element of [document.body]){
   element.onpointerleave=()=>{pointerX=pointerY=0}
 }
 
+function selectProject(current){
+  if(current===selected)return
+  links[selected]?.removeAttribute('aria-current')
+  links[current].setAttribute('aria-current','true')
+  selected=current
+}
+
 function scroll(){
   if(restoring)return
   if(scrollY>0)reveal()
   const h=innerHeight
+  // Complete the layout reads before moving any of the sections.
   const top=flight.getBoundingClientRect().top
-  progress=reduced.matches?0:limit((-top-.55*h)/Math.max(1,flight.offsetHeight-hero.offsetHeight-.55*h))
-  const zoom=ease(progress/.76)
-  $('.intro').style.transform=`scale(${1+zoom*.75}) rotate(${zoom*5}deg)`
-  $('.intro').style.opacity=1-ease(progress/.48)
-  $('.intro').inert=progress>.46
-  document.body.classList.toggle('reading',reduced.matches?scrollY>h*.2:progress>.08)
-  focus=ease((.95-$('#work').getBoundingClientRect().top/h)/.55)
-  ending=ease((1-$('#contact').getBoundingClientRect().top/h)/.72)
+  const native=onTouch()||reduced.matches
+  progress=native?0:limit((-top-.55*h)/Math.max(1,flight.offsetHeight-hero.offsetHeight-.55*h))
+  focus=ease((.95-work.getBoundingClientRect().top/h)/.55)
+  ending=ease((1-contact.getBoundingClientRect().top/h)/.72)
   sceneDepth=reduced.matches?0:scrollY/h
-  if(!paused)velocity=Math.min(1,Math.max(-1,velocity+(scrollY-lastScroll)/h*2))
+  if(!native&&!paused)velocity=Math.min(1,Math.max(-1,velocity+(scrollY-lastScroll)/h*2))
   lastScroll=scrollY
   const positions=projects.map(project=>{
     const box=project.getBoundingClientRect()
@@ -426,12 +477,25 @@ function scroll(){
   })
   const current=positions.reduce((best,y,i)=>Math.abs(y)<Math.abs(positions[best])?i:best,0)
   chapter=Math.min(projects.length+1,Math.max(0,1+current-positions[current]))
+  selectProject(current)
+  document.body.classList.toggle('reading',native?scrollY>h*.25:progress>.08)
+  if(native){
+    if(paused)refresh()
+    return
+  }
+  if(progress!==lastProgress){
+    const zoom=ease(progress/.76)
+    intro.style.transform=`scale(${1+zoom*.75}) rotate(${zoom*5}deg)`
+    intro.style.opacity=1-ease(progress/.48)
+    intro.inert=progress>.46
+    lastProgress=progress
+  }
   projects.forEach((project,i)=>{
-    if(i===current) links[i].setAttribute('aria-current','true')
-    else links[i].removeAttribute('aria-current')
     const distance=positions[i]
     const enter=reduced.matches?0:ease((distance-.13)/.67)
     const exit=reduced.matches?0:ease((-distance-.18)/.68)
+    if(lastPosition[i]===enter-exit)return
+    lastPosition[i]=enter-exit
     const angle=enter*(i%2?1:-1)
     const screen=screens[i]
     screen.style.transform=`perspective(1400px) translateY(${exit*-8}%) rotateY(${angle*(i===0?69:27)}deg) rotateX(${(enter-exit)*15}deg) rotateZ(${angle*7+exit*5}deg) scale(${1-enter*.14-exit*.22})`
@@ -443,7 +507,7 @@ function scroll(){
       `inset(0 0 ${enter*90}% 0)`,
       `inset(0 ${enter*32}% 0 ${enter*32}%)`
     ][i]
-    project.querySelector('.copy').style.transform=`translateY(${enter*60-exit*40}px)`
+    copies[i].style.transform=`translateY(${enter*60-exit*40}px)`
     project.style.opacity=1-exit*.76
   })
   if(paused) refresh()
@@ -462,18 +526,65 @@ addEventListener('keydown',event=>{
   }
 })
 function layout(){
-  document.documentElement.classList.toggle('moving',!reduced.matches)
+  const moving=!reduced.matches&&!onTouch()
+  document.documentElement.classList.toggle('moving',moving)
+  if(!moving){
+    intro.style.removeProperty('transform')
+    intro.style.removeProperty('opacity')
+    intro.inert=false
+    lastProgress=-1
+    lastPosition.length=0
+    projects.forEach((project,i)=>{
+      screens[i].style.removeProperty('transform')
+      screens[i].style.removeProperty('clip-path')
+      copies[i].style.removeProperty('transform')
+      project.style.removeProperty('opacity')
+    })
+  }
   setPaused(reduced.matches)
   scroll()
 }
-new ResizeObserver(scroll).observe($('.gallery'))
+function settle(){
+  if(!scrolling)return
+  clearTimeout(settleTimer)
+  scrolling=false
+  pendingResizes.forEach(resize=>resize())
+  pendingResizes.clear()
+  previous=performance.now()
+  scroll()
+  refresh()
+}
+function onScroll(){
+  if(!onTouch()||restoring)return scroll()
+  if(!scrolling){
+    scrolling=true
+    drag=null
+    spin=velocity=0
+    // If the first swipe dismisses the intro, paint its final pose once.
+    // Otherwise the ray would remain behind the text until scrollend.
+    if(opening&&scrollY>0)reveal()
+    if(!opening&&departure<1){
+      departure=1
+      if(views[0]?.active)views[0].draw()
+    }
+  }
+  clearTimeout(settleTimer)
+  settleTimer=setTimeout(settle,145)
+}
+new ResizeObserver(()=>{if(!scrolling)scroll()}).observe($('.gallery'))
+const activeProject=new IntersectionObserver(entries=>{
+  if(!onTouch())return
+  for(const entry of entries)if(entry.isIntersecting)selectProject(projects.indexOf(entry.target))
+},{rootMargin:'-45% 0px -45% 0px'})
+projects.forEach(project=>activeProject.observe(project))
 layout()
 $('.switches').hidden=false
 replay()
 new IntersectionObserver(([entry])=>{if(entry.isIntersecting)replay()},{threshold:.6}).observe($('.runway'))
 reduced.onchange=layout
-addEventListener('scroll',scroll,{passive:true})
-addEventListener('resize',scroll)
+touchScreen.onchange=layout
+addEventListener('scroll',onScroll,{passive:true})
+addEventListener('resize',()=>{if(!scrolling)scroll()})
 sculpture().catch(error=>{
   console.warn('Static sculpture fallback',error)
 }).finally(()=>{
