@@ -129,7 +129,7 @@ article:nth-child(even)>:first-child{grid-column:1}
 article:not(:has(.copy)){display:block}
 .preview{padding:0;background:none;position:relative;display:block;width:100%;cursor:zoom-in;color:var(--ink)}
 html:not(.moving) .preview{transition:none}
-.preview:after{content:"↗";position:absolute;bottom:0;right:0;padding:.4em .8em;color:var(--paper);background:var(--dye);font-size:24px;transition:padding .2s}
+.preview:after{content:"\2197\FE0E";position:absolute;bottom:0;right:0;padding:.4em .8em;color:var(--paper);background:var(--dye);font-size:24px;transition:padding .2s}
 .preview:hover:after,.preview:focus-visible:after{padding:.6em 1em}
 #richmod .preview{transform-origin:left center}
 #enlarge{width:100vw;max-width:none;height:100dvh;max-height:none;padding:0;background:#031016f5;text-align:center}
