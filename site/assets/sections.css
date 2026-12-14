@@ -1,4 +1,6 @@
 @font-face{font-family:Space;src:url(fonts/space-grotesk-latin.woff2);font-weight:300 700;font-display:swap}
+/* The latin subset has no \2197; this 1 KB face adds Space Grotesk's own arrow so iOS never falls back to emoji. */
+@font-face{font-family:Space;src:url(fonts/space-grotesk-arrow.woff2);font-weight:300 700;font-display:swap;unicode-range:U+2197}
 @font-face{font-family:Dela;src:url(fonts/dela.woff2);font-display:swap}
 :root{--paper:#06191e;--ink:#edfff8;--signal:#ceff21;--pad:clamp(20px,5vw,115px)}
 *{box-sizing:border-box}
@@ -129,7 +131,7 @@ article:nth-child(even)>:first-child{grid-column:1}
 article:not(:has(.copy)){display:block}
 .preview{padding:0;background:none;position:relative;display:block;width:100%;cursor:zoom-in;color:var(--ink)}
 html:not(.moving) .preview{transition:none}
-.preview:after{content:"\2197\FE0E";position:absolute;bottom:0;right:0;padding:.4em .8em;color:var(--paper);background:var(--dye);font-size:24px;transition:padding .2s}
+.preview:after{content:"\2197";position:absolute;bottom:0;right:0;padding:.4em .8em;color:var(--paper);background:var(--dye);font-size:24px;transition:padding .2s}
 .preview:hover:after,.preview:focus-visible:after{padding:.6em 1em}
 #richmod .preview{transform-origin:left center}
 #enlarge{width:100vw;max-width:none;height:100dvh;max-height:none;padding:0;background:#031016f5;text-align:center}
