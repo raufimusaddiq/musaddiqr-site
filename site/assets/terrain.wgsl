@@ -1,9 +1,10 @@
+// Shared with principles.wgsl: 44 floats written by sections.js and og.html.
 struct State {
   phase:f32, progress:f32, yaw:f32, tilt:f32,
-  reserved:vec3f, aspect:f32,
+  stirred:f32, pad0:f32, pad1:f32, aspect:f32,
   wake:array<vec4f,6>,
   focus:f32, ending:f32, velocity:f32, depth:f32,
-  resolution:vec2f, chapter:f32, seed:f32, departure:vec4f
+  resolution:vec2f, chapter:f32, seed:f32, departure:f32
 }
 @group(0) @binding(0) var<uniform> world:State;
 @vertex fn vertex(@builtin(vertex_index) id:u32) -> @builtin(position) vec4f {
@@ -24,7 +25,7 @@ fn height(p:vec2f,t:f32)->f32{
   let p=screen*vec2f(max(1.,world.aspect),max(1.,1./world.aspect));
   let t=world.phase*6.283185;
   var flow=vec2f(0.);
-  if(world.reserved.x>0.){
+  if(world.stirred>0.){
     for(var i=0;i<6;i++){
       let w=world.wake[i];
       let d=p-w.xy;
@@ -68,5 +69,5 @@ fn height(p:vec2f,t:f32)->f32{
   let accent=mix(accents[index],accents[index+1u],smoothstep(.2,.8,fract(world.chapter)));
   let gallery=smoothstep(.0,.8,world.chapter)*(1.-smoothstep(6.1,7.,world.chapter));
   color=mix(color,(accent*(.29+band)+.1)*depth+spec*.46,gallery*.88);
-  return vec4f(mix(ocean,color*1.18,finish*shade*mix(underwing,1.,world.departure.x)),1.);
+  return vec4f(mix(ocean,color*1.18,finish*shade*mix(underwing,1.,world.departure)),1.);
 }

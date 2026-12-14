@@ -1,10 +1,12 @@
-struct Frame {
+// Same uniform block as terrain.wgsl; the manta reads only the pose fields.
+struct State {
   phase:f32, progress:f32, yaw:f32, tilt:f32,
-  reserved:vec3f, aspect:f32,
-  trail:array<vec4f,6>, reading:f32, end:f32, speed:f32, depth:f32,
-  pixels:vec2f, scene:f32, seed:f32, departure:vec4f
+  stirred:f32, pad0:f32, pad1:f32, aspect:f32,
+  wake:array<vec4f,6>,
+  focus:f32, ending:f32, velocity:f32, depth:f32,
+  resolution:vec2f, chapter:f32, seed:f32, departure:f32
 }
-@group(0) @binding(0) var<uniform> s:Frame;
+@group(0) @binding(0) var<uniform> s:State;
 const tau=6.2831853;
 fn rot(a:f32)->mat2x2f{return mat2x2f(cos(a),sin(a),-sin(a),cos(a));}
 
@@ -14,7 +16,8 @@ struct Ray {
   @location(1) coord:vec3f,
   @location(2) info:vec2f
 }
-// The five tendrils use a thinner grid behind the main wing surface.
+// Instance 0 is the wing on a 192 by 64 grid. Instances 1-5 are the
+// tendrils, each a 2 by 64 strip drawn behind the wing.
 @vertex fn fly(@builtin(vertex_index) vertexID:u32,@builtin(instance_index) id:u32)->Ray{
   let cell=vertexID/6u;
   let corner=array(0u,1u,2u,2u,1u,3u)[vertexID%6u];
@@ -36,7 +39,7 @@ struct Ray {
   let yz=rot(.27*cos(t*2.)+s.tilt*.5)*p.yz;
   let pos=bank*vec2f(p.x,yz.x)/(1.-yz.y*.36);
   let metric=vec2f(max(1.,s.aspect),max(1.,1./s.aspect));
-  let leave=smoothstep(0.,1.,s.departure.x);
+  let leave=smoothstep(0.,1.,s.departure);
   let anchor=vec2f(.06*s.yaw,.13+.028*sin(t*2.)-.11*s.tilt+leave*1.7);
   let size=mix(.65,.635,smoothstep(1.,1.5,s.aspect));
   let travel=pos*size*(1.+.45*leave)/metric;
@@ -58,7 +61,7 @@ struct Ray {
   if(f.info.y>.5){
     let pulse=.55+.45*cos(t*5.-v*16.+f.info.y*.65);
     let thread=mix(edge,coral,smoothstep(.48,.84,v));
-    return vec4f(mix(thread,vec3f(1.),pulse*.65),(1.-v)*(.54+.46*pulse)*(1.-s.departure.x));
+    return vec4f(mix(thread,vec3f(1.),pulse*.65),(1.-v)*(.54+.46*pulse)*(1.-s.departure));
   }
   let shell=sin(a*34.-v*9.+2.*sin(4.*a+v*6.)+t*2.);
   let veins=pow(max(0.,shell),12.);
@@ -73,5 +76,5 @@ struct Ray {
   let warm=smoothstep(.60,.91,a)*.92+smoothstep(.82,1.,v)*.38;
   color=mix(color,coral*(.87+.35*veins),min(1.,warm)*(.53+.31*rim));
   color+=pearl*rim*.74+pow(max(0.,cos(a*132.+sin(17.*v))),12.)*.18*v*ribAA;
-  return vec4f(color,.99*(1.-s.departure.x));
+  return vec4f(color,.99*(1.-s.departure));
 }

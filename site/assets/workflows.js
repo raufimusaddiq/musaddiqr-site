@@ -53,7 +53,7 @@ async function makeLabels(device){
 const stride=20, maxParts=256
 export async function createWorkflows(device,format,samples){
   const [code,atlas]=await Promise.all([
-    fetch('/assets/workflows.wgsl?v=c8c54a7a6e').then(response=>response.text()),makeLabels(device)
+    fetch('/assets/workflows.wgsl?v=493b388845').then(response=>response.text()),makeLabels(device)
   ])
   const module=device.createShaderModule({code})
   const pipeline=await device.createRenderPipelineAsync({

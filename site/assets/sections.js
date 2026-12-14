@@ -1,4 +1,4 @@
-import {createWorkflows} from '/assets/workflows.js?v=aea86cf1be'
+import {createWorkflows} from '/assets/workflows.js?v=385ee332d0'
 
 const $ = selector => document.querySelector(selector)
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -208,8 +208,8 @@ async function sculpture(){
   const device=await adapter.requestDevice()
   const format=navigator.gpu.getPreferredCanvasFormat()
   const [skySource,raySource]=await Promise.all([
-    fetch('/assets/terrain.wgsl?v=0da79e27bd').then(r=>r.text()),
-    fetch('/assets/principles.wgsl?v=7dd3010499').then(r=>r.text())
+    fetch('/assets/terrain.wgsl?v=690c0c3653').then(r=>r.text()),
+    fetch('/assets/principles.wgsl?v=f94f4d41cf').then(r=>r.text())
   ])
   const sky=device.createShaderModule({code:skySource})
   const sceneryLayout=device.createPipelineLayout({bindGroupLayouts:[

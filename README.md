@@ -22,7 +22,7 @@ site/assets/sections.css     homepage layout and responsive typography
 site/assets/sections.js      scroll choreography, renderer and simulation controls
 site/assets/terrain.wgsl     full-viewport liquid contour renderer
 site/assets/workflows.js     shared 3D parts, six agent workflows and flying objects
-site/assets/workflows.wgsl   instanced WebGPU geometry, materials and lettering
+site/assets/workflows.wgsl   instanced WebGPU geometry, enamel and pearl materials, lettering
 site/assets/principles.wgsl  manta opening
 site/assets/manta-og.jpg     1200×630 Open Graph and Twitter preview
 site/assets/musaddiqr-story.jpg 1080×1920 Instagram Story with QR link
@@ -96,11 +96,8 @@ BASELINE=/path/on/the/host/baseline-hosts-YYYYMMDD.txt scripts/collect-stats.sh
 Permitted figures: services running, host uptime, hostnames answering at baseline.
 Nothing else is displayed: no commit count, no uptime percentage, no agent count.
 
-The strip renders two of them: services running and host uptime. Hostnames
-answering is still collected but not shown, because it counts other sites on the
-host and a partial figure reads as this host being unhealthy. Any other figure also needs a
-matching entry in the `CARDS` list in `site/assets/app.js`; adding a key to
-`stats.json` alone does not render it.
+Nothing on the site renders these figures any more; the file is kept as a deploy
+health check. Showing a figure again needs new page code, not just a new key.
 
 ## Motion
 
