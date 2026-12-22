@@ -1,3 +1,4 @@
+@group(0) @binding(4) var<uniform> world:State;
 // Every part is one instance of a shared 65 by 17 vertex grid (64 by 16
 // quads). The basis carries the parent assembly's orientation and scale;
 // the part's half extents and corner radius are local.
@@ -10,7 +11,7 @@ struct Part {
   right: vec4f, up: vec4f, front: vec4f,
   origin: vec4f, material: vec4f
 }
-struct Camera { width:f32, height:f32, time:f32, parallax:f32 }
+struct Camera { width:f32, height:f32, time:f32, parallax:f32, rect:vec4f,pixel:vec4f }
 @group(0) @binding(0) var<uniform> view:Camera;
 @group(0) @binding(1) var<storage,read> parts:array<Part>;
 @group(0) @binding(2) var lettering:texture_2d<f32>;
@@ -24,10 +25,9 @@ struct Surface {
   @location(3) @interpolate(flat) material:vec4f
 }
 const pi=3.14159265;
-const light=vec3f(-.4497,.6746,.5854); // normalize(-.52,.78,.74)
 fn circle(theta:f32)->vec2f{ return vec2f(cos(theta),sin(theta)); }
 
-@vertex fn model(@builtin(vertex_index) vertex:u32, @builtin(instance_index) instance:u32)->Surface {
+fn shape(vertex:u32, instance:u32)->Surface {
   let part=parts[instance];
   let kind=part.material.w;
   let size=vec3f(part.right.w,part.up.w,part.front.w);
@@ -76,16 +76,73 @@ fn circle(theta:f32)->vec2f{ return vec2f(cos(theta),sin(theta)); }
   let pos=part.origin.xyz+base*p;
   let projected=pos.xy/(1.-pos.z*view.parallax);
   let clip=vec4f(projected*2./vec2f(view.width,view.height),.5-pos.z*.08,1.);
-  return Surface(clip,base*n,p,vec2f(.5)+p.xy/size.xy*vec2f(.5,-.5),part.material);
+  return Surface(clip,base*n,pos,vec2f(.5)+p.xy/size.xy*vec2f(.5,-.5),part.material);
+}
+
+// Sheared orthographic light projection; each view has a local shadow atlas.
+// The caster and receiver share the same direction, scale and depth convention.
+fn localSun()->vec3f{
+  return incoming(view.rect.xy+.5*view.rect.zw);
+}
+fn shadowClip(p:vec3f)->vec4f{
+  let l=localSun();
+  let plane=p.xy-l.xy/l.z*p.z;
+  return vec4f(2.*plane/vec2f(view.width+5.4,view.height+5.8),.5-p.z*.08,1.);
+}
+@vertex fn occluder(@builtin(vertex_index) v:u32,@builtin(instance_index) id:u32)->@builtin(position) vec4f{
+  let point=shape(v,id);
+  let kind=point.material.w;
+  if(kind<0. || kind==5.){return vec4f(3.,3.,2.,1.);}
+  return shadowClip(point.point);
+}
+@vertex fn model(@builtin(vertex_index) v:u32,@builtin(instance_index) id:u32)->Surface{
+  return shape(v,id);
+}
+@group(0) @binding(5) var depthMap:texture_depth_2d;
+@group(0) @binding(6) var compareDepth:sampler_comparison;
+
+fn litAt(pos:vec3f,bias:f32,blur:f32)->f32{
+  let clip=shadowClip(pos);
+  let p=clip.xy*vec2f(.5,-.5)+.5;
+  let step=blur/vec2f(textureDimensions(depthMap));
+  var amount=0.;
+  for(var x=-1;x<=1;x++){
+    for(var y=-1;y<=1;y++){
+      amount+=textureSampleCompareLevel(depthMap,compareDepth,p+vec2f(f32(x),f32(y))*step,clip.z-bias);
+    }
+  }
+  return amount/9.;
+}
+@vertex fn shadowPlane(@builtin(vertex_index) vid:u32)->@builtin(position) vec4f{
+  return vec4f(array(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[vid],.99,1.);
+}
+@fragment fn penumbra(@builtin(position) loc:vec4f)->@location(0) vec4f{
+  let uv=loc.xy*view.pixel.xy;
+  let point=(uv-.5)*vec2f(view.width,-view.height);
+  let fade=smoothstep(0.,.12,min(uv.y,1.-uv.y))*smoothstep(0.,.062,min(uv.x,1.-uv.x));
+  var dark=0.;
+  // Forward scatter softens the silhouettes as they recede into the water.
+  for(var i=0;i<12;i++){
+    let r=sqrt((f32(i)+.5)/12.);
+    let random=circle(f32(i)*2.39996)*r;
+    let behind=vec3f(point+random*vec2f(.17,.21),-.64-.40*r);
+    let p=shadowClip(behind);
+    dark+=1.-textureSampleCompareLevel(depthMap,compareDepth,p.xy*vec2f(.5,-.5)+.5,p.z);
+  }
+  return vec4f(.001,.02,.047,dark*fade*(.30/12.));
 }
 
 @fragment fn finish(s:Surface)->@location(0) vec4f{
   let kind=s.material.w;
   let tint=s.material.rgb;
-  // Gradients must be taken in uniform control flow, before any branch.
   let tileSize=vec2f(256.,96.)/vec2f(textureDimensions(lettering));
   let du=dpdx(s.uv)*tileSize;
   let dv=dpdy(s.uv)*tileSize;
+  let screen=view.rect.xy+s.position.xy*view.pixel.xy*view.rect.zw;
+  let beam=sunPool(screen);
+  let caustic=lace(screen);
+  let deep=opticalDepth();
+  // Lettering and tiny status indicators must stay legible in every pose.
   if(kind<0.){
     let index=-kind-1.;
     let tile=vec2f(index-floor(index/8.)*8.,floor(index/8.));
@@ -94,24 +151,36 @@ fn circle(theta:f32)->vec2f{ return vec2f(cos(theta),sin(theta)); }
     return vec4f(tint,coverage);
   }
   if(kind==5.){return vec4f(tint,1.);}
-
   let n=normalize(s.normal);
-  let refl=reflect(vec3f(0.,0.,-1.),n);
-  let diffuse=dot(n,light);
-  let fresnel=pow(max(0.,1.-abs(n.z)),2.6);
-  // Faces that look at the reader stay a clean printed colour; the thin
-  // film gathers on bevels, rims and the curved parts.
-  let rim=1.-smoothstep(.62,.97,abs(n.z));
-  let strip=pow(max(0.,1.-abs(refl.y+.28*refl.x-.53)),26.);
-  let shine=pow(max(0.,dot(refl,light)),34.);
-  let t=view.time;
-  let ripple=s.point.x*3.6+s.point.y*4.8+sin(s.point.x*4.+t)+t;
-  let film=.52+.48*cos(vec3f(1.2,3.6,5.4)+ripple+refl.x*3.);
-  let bands=smoothstep(.82,1.,cos(ripple*3.+refl.y*4.));
-  let pearly=select(.09,.38,kind>=2.);
-  let base=tint*(.64+.44*diffuse+.07*sin(ripple)*rim);
-  let sheen=film*(pearly+.27*fresnel)*(.32+.68*bands)*mix(.18,1.,rim);
-  let glow=.15*(1.-rim)*pow(max(0.,diffuse),2.);
-  let color=base+sheen+glow*tint+fresnel*vec3f(.16,.36,.46)+.59*strip+.74*shine;
+  let l=localSun();
+  let eye=vec3f(0.,0.,1.);
+  let halfV=normalize(l+eye);
+  let nl=dot(n,l);
+  let facing=max(0.,nl);
+  let vis=litAt(s.point+n*.012,.00072+.00145*(1.-facing),1.17);
+  let rim=pow(1.-clamp(abs(n.z),0.,1.),2.6);
+  let gloss=pow(max(0.,dot(n,halfV)),42.);
+  let strip=pow(max(0.,1.-abs(reflect(-eye,n).y-.72)),19.);
+  let light=vec3f(.84,1.,1.07);
+  let pool=.52+.48*beam;
+  let mask=smoothstep(.035,.32,max(tint.r,max(tint.g,tint.b)));
+  let flash=caustic*pool*vis*smoothstep(.0,.59,nl);
+  let wrap=max(0.,.45+.55*nl);
+  let sky=.5+.5*n.y;
+  let cool=vec3f(.18,.41,.55);
+  let fill=vec3f(.265,.35,.43)+vec3f(.085,.118,.129)*sky;
+  let direct=light*(.49+.29*pool)*wrap;
+  var color=tint*(fill+vis*direct)+vec3f(.008,.037,.055)*(1.-sky);
+  color+=light*(.012+.158*mask)*flash;
+  let reflection=(.13+.48*pool)*gloss+.20*strip*(.24+.76*facing);
+  color+=light*reflection*vis*(.64+.29*mask);
+  color+=rim*(cool*(.22+.72*sky)+.14*vis);
+  color+=vec3f(.021,.11,.15)*pow(max(0.,-n.y),2.)*(1.-vis*.65);
+  color*=mix(vec3f(1.),vec3f(.92,.99,1.04),deep);
+  color+=vec3f(.003,.01,.019)*deep;
+  let scatter=clamp(.48+s.point.y/view.height,.0,1.);
+  color*=mix(vec3f(.81,.89,.958),vec3f(1.065,1.055,1.045),scatter);
+  let excess=max(vec3f(0.),color-.805);
+  color=min(color,vec3f(.805))+excess/(1.+4.85*excess);
   return vec4f(color,1.);
 }

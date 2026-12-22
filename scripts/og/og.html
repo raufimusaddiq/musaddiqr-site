@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Signal Mountain artwork</title>
+<title>Caldera reef artwork</title>
 <style>
 @font-face{font-family:Space;src:url(/assets/fonts/space-grotesk-latin.woff2);font-weight:300 700}
 @font-face{font-family:Dela;src:url(/assets/fonts/dela.woff2)}
@@ -14,7 +14,7 @@ canvas,.text{position:absolute;inset:0;width:100%;height:100%}
 .og #ray{translate:24% 6%;rotate:10deg;scale:.91}
 h1{font:400 100px/.98 Dela;letter-spacing:-.055em;margin:0}
 p{margin:38px 0 0}
-b{margin-top:74px;color:#ceff21;font-size:32px;letter-spacing:-.04em}
+b{margin-top:74px;color:#ff976f;font-size:32px;letter-spacing:-.04em}
 .story .text{align-items:center;justify-content:flex-start;padding:254px 0 0;text-align:center}
 .story h1{font-size:128px}
 .story p{font-size:42px;margin-top:36px}
@@ -42,14 +42,16 @@ b{margin-top:74px;color:#ceff21;font-size:32px;letter-spacing:-.04em}
 const adapter=await navigator.gpu.requestAdapter()
 const device=await adapter.requestDevice()
 const format=navigator.gpu.getPreferredCanvasFormat()
+device.lost.then(info=>console.error(info.reason,info.message))
+const lighting=await (await fetch('/assets/lighting.wgsl')).text()
 async function layer(id,file){
   const ray=id==='ray'
   const canvas=document.getElementById(id)
   const context=canvas.getContext('webgpu')
   context.configure({device,format,alphaMode:'premultiplied'})
-  const module=device.createShaderModule({code:await (await fetch('/assets/'+file)).text()})
+  const module=device.createShaderModule({code:lighting+'\n'+await (await fetch('/assets/'+file)).text()})
   const pipeline=await device.createRenderPipelineAsync({
-    layout:'auto',multisample:{count:4},
+    layout:'auto',
     vertex:{module,entryPoint:ray?'fly':'vertex'},
     fragment:{module,entryPoint:ray?'shade':'fragment',targets:[{format,blend:{
       color:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'},
@@ -62,16 +64,20 @@ async function layer(id,file){
     canvas.width=innerWidth*devicePixelRatio
     canvas.height=innerHeight*devicePixelRatio
     const params=new Float32Array(44)
-    params[0]=ray?phase:.16
+    params[0]=phase
     params[7]=innerWidth/innerHeight
     params[36]=canvas.width
     params[37]=canvas.height
-    params[40]=kind==='terrain'?1:0
+    params[39]=96.72262007
+    if(kind==='terrain'){
+      params[32]=1
+      params[35]=2.3
+      params[40]=1
+    }
     device.queue.writeBuffer(buffer,0,params)
-    const target=device.createTexture({format,size:[canvas.width,canvas.height],sampleCount:4,usage:GPUTextureUsage.RENDER_ATTACHMENT})
     const encoder=device.createCommandEncoder()
     const pass=encoder.beginRenderPass({colorAttachments:[{
-      view:target.createView(),resolveTarget:context.getCurrentTexture().createView(),loadOp:'clear',storeOp:'discard'
+      view:context.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store'
     }]})
     pass.setPipeline(pipeline)
     pass.setBindGroup(0,group)
@@ -79,13 +85,15 @@ async function layer(id,file){
     else pass.draw(3)
     pass.end()
     device.queue.submit([encoder.finish()])
-    target.destroy()
   }
 }
-const draw=await Promise.all([layer('sea','terrain.wgsl'),layer('ray','principles.wgsl')])
+const [shelves,ray,water]=await Promise.all([
+  layer('sea','terrain.wgsl'),layer('ray','principles.wgsl'),layer('sea','ocean.wgsl')
+])
 window.render=async(kind,phase)=>{
   document.body.className=kind
-  if(kind!=='icon')draw.forEach(fn=>fn(kind,phase))
+  if(kind==='terrain')water(kind,phase)
+  else if(kind!=='icon'){shelves(kind,phase);ray(kind,phase)}
   await Promise.all([document.fonts.load('100px Dela'),document.fonts.load('600 30px Space'),
     ...Array.from(document.images,i=>i.decode()),device.queue.onSubmittedWorkDone()])
 }

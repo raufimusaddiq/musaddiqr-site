@@ -1,8 +1,6 @@
 #!/bin/sh
-# Re-stamp the two asset references in site/index.html with a short content hash.
-# Cloudflare caches /assets/* for 4h while the HTML is dynamic, so the ?v= in the
-# HTML is the only thing that makes an edited stylesheet or script reach a reader
-# immediately. Re-run after changing the section renderer, simulation or styles.
+# Stamp asset dependencies from the leaves up, ending with site/index.html.
+# Cloudflare caches /assets/* for 4h. Every changed import needs a new URL. Re-run after changing the section renderer, simulation or styles.
 #
 # Usage: scripts/stamp-assets.sh [repo-root]
 #   With no argument the repo root is resolved from this script's own location,
@@ -20,12 +18,26 @@ stamp() {
   test -f "$root/site/assets/$file"
   grep -Fq "assets/$file" "$target"
   hash=$(sha256sum "$root/site/assets/$file" | cut -c1-10)
-  sed -i -E "s|assets/$file([?]v=[0-9a-f]+)?|assets/$file?v=$hash|g" "$target"
+  esc=$(printf '%s' "$file" | sed 's/\./\\./g')
+  sed -i -E "s|assets/$esc([?]v=[0-9a-f]+)?|assets/$file?v=$hash|g" "$target"
 }
-stamp principles.wgsl "$root/site/assets/sections.js"
-stamp workflows.wgsl "$root/site/assets/workflows.js"
-stamp workflows.js "$root/site/assets/sections.js"
-stamp terrain.wgsl "$root/site/assets/sections.js"
+ocean="$root/site/assets/ocean.js"
+cssfile="$root/site/assets/sections.css"
+for file in lighting.wgsl ocean.wgsl terrain.wgsl principles.wgsl workflows.wgsl workflows.js; do
+  stamp "$file" "$ocean"
+done
+for path in "$root"/site/assets/reef/*.webp; do
+  file="reef/${path##*/}"
+  if grep -Fq "assets/$file" "$ocean"; then
+    stamp "$file" "$ocean"
+  else
+    stamp "$file" "$cssfile"
+  fi
+done
+for file in handoff missions schedule delegation review ownership; do
+  stamp "$file.webp" "$cssfile"
+done
+stamp ocean.js "$root/site/assets/sections.js"
 stamp echo.wasm "$root/site/assets/sections.js"
 stamp manta-og.jpg "$index"
 stamp musaddiqr-story.jpg "$index"

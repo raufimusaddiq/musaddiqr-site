@@ -1,11 +1,11 @@
-import {createWorkflows} from '/assets/workflows.js?v=385ee332d0'
+import {createOcean} from '/assets/ocean.js?v=3f66cb53a5'
 
 const $ = selector => document.querySelector(selector)
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const flight = $('.flight'), hero = $('.hero')
 const main = $('#world')
 const orbits=$('#orbits')
-const studies=[...document.querySelectorAll('.rules canvas')]
+orbits.hidden=false
 const gate=$('#enter')
 const shareDialog=$('#share')
 const siteLink=$('link[rel=canonical]').href
@@ -54,8 +54,8 @@ async function nativeShare(data){
 }
 $('#share-url').onclick=()=>nativeShare({title:document.title,url:siteLink})
 $('#share-file').onclick=()=>nativeShare({files:[storyFile]})
-let opening=!location.hash && scrollY===0
-let restoring=performance.getEntriesByType('navigation')[0]?.type==='reload'
+let opening=!location.hash && scrollY===0 && !reduced.matches
+let restoring=!reduced.matches && performance.getEntriesByType('navigation')[0]?.type==='reload'
 if(restoring){
   opening=true
   scrollTo(0,0)
@@ -71,7 +71,7 @@ let departure=opening?0:1
 function reveal(){
   if(!opening)return
   opening=false
-  if(paused)departure=1
+  if(paused||!paint)departure=1
   gate.hidden=true
   document.body.classList.remove('opening')
   for(const el of document.querySelectorAll('main,header,footer,.controls'))el.inert=false
@@ -116,6 +116,7 @@ const paths=[
 ]
 let pathIndex=0, broken=0, elapsed=0
 function replay(){
+  orbits.dataset.pose=String(2*pathIndex+broken)
   const path=paths[pathIndex]
   const stop=path.stop===broken
   elapsed=paused?1:0
@@ -184,12 +185,10 @@ const screens=projects.map((project,i)=>{
   return trigger
 })
 let focus=0, ending=0, velocity=0, lastScroll=0, sceneDepth=0
-let phase=0, progress=0, pointerX=0, pointerY=0, yaw=0, tilt=0, chapter=0
+let phase=.065, progress=0, pointerX=0, pointerY=0, yaw=0, tilt=0, chapter=0
 let clock=0
-const samples=4
 const touchScreen=matchMedia('(pointer: coarse)')
 let scrolling=false, settleTimer, touchLayout
-const pendingResizes=new Set()
 const onTouch=()=>touchScreen.matches||navigator.maxTouchPoints>0
 const intro=$('.intro'), work=$('#work'), contact=$('#contact')
 const copies=projects.map(project=>project.querySelector('.copy'))
@@ -197,171 +196,18 @@ const lastPosition=[]
 let selected=-1, lastProgress=-1
 let paused=reduced.matches, request, previous=0
 let drag=null,spin=0
-const views=[]
+let paint
 const wake=new Float32Array(24)
-const flightSeed=Math.random()*100
-
-// The opening and ambient objects share the full-window terrain.
-async function sculpture(){
-  const adapter=await navigator.gpu?.requestAdapter()
-  if(!adapter) return
-  const device=await adapter.requestDevice()
-  const format=navigator.gpu.getPreferredCanvasFormat()
-  const [skySource,raySource]=await Promise.all([
-    fetch('/assets/terrain.wgsl?v=690c0c3653').then(r=>r.text()),
-    fetch('/assets/principles.wgsl?v=f94f4d41cf').then(r=>r.text())
-  ])
-  const sky=device.createShaderModule({code:skySource})
-  const sceneryLayout=device.createPipelineLayout({bindGroupLayouts:[
-    device.createBindGroupLayout({entries:[{binding:0,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,buffer:{type:'uniform'}}]})
-  ]})
-  const landscape=await device.createRenderPipelineAsync({
-    layout:sceneryLayout,vertex:{module:sky,entryPoint:'vertex'},
-    multisample:{count:samples},
-    depthStencil:{format:'depth24plus',depthWriteEnabled:false,depthCompare:'always'},
-    fragment:{module:sky,entryPoint:'fragment',targets:[{format}]}
-  })
-  const agents=device.createShaderModule({code:raySource})
-  const objects=await device.createRenderPipelineAsync({
-    layout:sceneryLayout,
-    vertex:{module:agents,entryPoint:'fly'},
-    multisample:{count:samples},
-    depthStencil:{format:'depth24plus',depthWriteEnabled:false,depthCompare:'always'},
-    fragment:{module:agents,entryPoint:'shade',targets:[{format,blend:{
-      color:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'},
-      alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha'}
-    }}]},
-    primitive:{topology:'triangle-list'}
-  })
-  const makeScene=await createWorkflows(device,format,samples).catch(error=>{
-    document.body.classList.add('static-studies')
-    console.warn('Static agent illustrations',error)
-  })
-  orbits.hidden=!makeScene
-  // All passes resolve straight to their canvas. Identically sized studies
-  // can share the transient attachments because their commands run in order.
-  const targets=new Map()
-  function acquire(canvas){
-    const size=[canvas.width,canvas.height]
-    const key=size.join('x')
-    let target=targets.get(key)
-    if(!target){
-      const create=format=>device.createTexture({size,format,sampleCount:samples,usage:GPUTextureUsage.RENDER_ATTACHMENT})
-      const color=create(format), depth=create('depth24plus')
-      target={refs:0,color:color.createView(),depth:depth.createView(),release(){
-        if(--this.refs===0){
-          color.destroy()
-          depth.destroy()
-          targets.delete(key)
-        }
-      }}
-      targets.set(key,target)
-    }
-    target.refs++
-    return target
-  }
-  const uniforms=new Float32Array(44)
-  const buffer=device.createBuffer({size:uniforms.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
-  const group=device.createBindGroup({layout:landscape.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer}}]})
-  for(const canvas of [main,orbits,...studies]){
-    const world=canvas===main
-    const study=studies.indexOf(canvas)
-    if(!makeScene&&!world)continue
-    const drawModels=makeScene?.()
-    const context=canvas.getContext('webgpu')
-    context.configure({device,format,alphaMode:'premultiplied'})
-    let target
-    const view={active:false,draw(){
-      target??=acquire(canvas)
-      const aspect=canvas.width/canvas.height
-      const encoder=device.createCommandEncoder()
-      const pass=encoder.beginRenderPass({
-        colorAttachments:[{view:target.color,resolveTarget:context.getCurrentTexture().createView(),loadOp:'clear',storeOp:'discard'}],
-        depthStencilAttachment:{view:target.depth,depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'discard'}
-      })
-      if(world){
-        const disturbed=wake.some((value,i)=>i%4>=2&&Math.abs(value)>.0001)
-        uniforms.set([phase,progress,yaw,tilt,Number(disturbed),0,0,aspect])
-        uniforms.set(wake,8)
-        uniforms.set([focus,ending,velocity,sceneDepth,canvas.width,canvas.height,chapter,flightSeed,departure],32)
-        device.queue.writeBuffer(buffer,0,uniforms)
-        pass.setPipeline(landscape)
-        pass.setBindGroup(0,group)
-        pass.draw(3)
-        if(departure<1){
-          pass.setPipeline(objects)
-          pass.draw(6*2*64,5,0,1)
-          pass.draw(6*192*64)
-        }
-      }
-      if(drawModels&&(!world||departure>0)){
-        const path=paths[pathIndex]
-        drawModels(pass,aspect,{
-          study:canvas===orbits?6:study,time:clock,x:yaw,y:tilt,depth:sceneDepth,
-          reading:focus*(1-ending),departure,pathIndex,broken,elapsed,count:path.nodes.length,
-          destination:path.stop===broken?path.gate:path.nodes.length-1
-        })
-      }
-      pass.end()
-      device.queue.submit([encoder.finish()])
-      if(!canvas.dataset.renderer)canvas.dataset.renderer='webgpu'
-    }}
-    views.push(view)
-    const release=()=>{
-      target?.release()
-      target=null
-    }
-    function resize(){
-      // Safari changes its visual viewport as the address bar collapses.
-      // Keep drawing at the current size instead of reallocating textures.
-      if(scrolling){
-        pendingResizes.add(resize)
-        return
-      }
-      const width=canvas.clientWidth,height=canvas.clientHeight
-      // Reserve device-resolution rendering for text. The fluid field is
-      // fill-rate bound on high-DPR phones, even when no project is visible.
-      const budget=world?3840000:1800000
-      const maxScale=onTouch()?(world?1.5:2):3
-      const scale=Math.min(maxScale,Math.max(world?1.15:2,devicePixelRatio),
-        Math.sqrt(budget/Math.max(1,width*height)),device.limits.maxTextureDimension2D/Math.max(width,height,1))
-      const w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale))
-      if(canvas.width===w&&canvas.height===h)return
-      release()
-      canvas.width=w
-      canvas.height=h
-      refresh()
-    }
-    resize()
-    new ResizeObserver(resize).observe(canvas)
-    window.addEventListener('resize',resize)
-    if(world)view.active=true
-    else new IntersectionObserver(([entry])=>{
-      view.active=entry.isIntersecting
-      if(!view.active)release()
-      refresh()
-    },{rootMargin:onTouch()?'0px':'100px'}).observe(canvas)
-  }
-  $('.controls').hidden=false
-  device.lost.then(()=>{
-    views.length=0
-    $('.controls').hidden=true
-    delete main.dataset.renderer
-    document.body.classList.add('static')
-    orbits.hidden=true
-    studies.forEach(canvas=>delete canvas.dataset.renderer)
-  })
-}
 
 function frame(now){
   request=undefined
-  if(document.hidden||!views.some(view=>view.active))return
+  if(document.hidden||!paint)return
   if(!paused){
     request=requestAnimationFrame(frame)
     // Follow the browser's display cadence, including ProMotion frames.
     const dt=Math.max(0,Math.min(.05,(now-previous)/1000))
     clock+=dt
-    if(!opening)departure=limit(departure+dt*1.7)
+    if(!opening)departure=limit(departure+dt*1.38)
     if(!drag)phase=(phase+dt*(1/35+spin)+1)%1
     spin*=Math.exp(-5*dt)
     velocity*=Math.exp(-5*dt)
@@ -377,7 +223,12 @@ function frame(now){
     }
     previous=now
   }
-  views.forEach(view=>{if(view.active)view.draw()})
+  const path=paths[pathIndex]
+  paint({
+    phase,progress,yaw,tilt,wake,focus,ending,velocity,sceneDepth,chapter,departure,
+    workflow:{time:clock,x:yaw,y:tilt,pathIndex,broken,elapsed,count:path.nodes.length,
+      destination:path.stop===broken?path.gate:path.nodes.length-1}
+  })
 }
 function refresh(){
   if(request===undefined&&!document.hidden)request=requestAnimationFrame(frame)
@@ -394,11 +245,11 @@ document.addEventListener('visibilitychange',()=>{
 function setPaused(value){
   paused=value
   if(paused){spin=0;wake.fill(0);elapsed=1;if(!opening)departure=1}
-  motion.textContent=paused?'▶':'Ⅱ'
+  motion.innerHTML=paused?'<svg width="14" height="14" viewBox="0 0 16 16"><path fill="currentColor" d="M3 1L15 8L3 15Z"/></svg>':'<svg width="14" height="14" viewBox="0 0 16 16"><path fill="currentColor" d="M3 1H6V15H3ZM10 1H13V15H10Z"/></svg>'
   motion.setAttribute('aria-label',paused?'Play motion':'Pause motion')
   refresh()
 }
-motion.onclick=()=>setPaused(!paused)
+motion.onclick=()=>{previous=performance.now();setPaused(!paused)}
 slider.oninput=()=>{phase=slider.valueAsNumber/1000;setPaused(true)}
 for(const element of [document.body]){
   element.onpointerdown=e=>{
@@ -489,7 +340,7 @@ function syncTouchScene(y){
   const {height,workTop,contactTop,centres}=touchLayout
   focus=ease((y+height*.95-workTop)/(height*.55))
   ending=ease((y+height-contactTop)/(height*.72))
-  sceneDepth=reduced.matches?0:y/height
+  sceneDepth=reduced.matches?(focus>.5?2.3:0):y/height
   const centre=y+height*.52
   let current=0
   while(current<centres.length-1&&centre>(centres[current]+centres[current+1])*.5)current++
@@ -527,7 +378,7 @@ function scroll(){
   progress=native?0:limit((-top-.55*h)/Math.max(1,flight.offsetHeight-hero.offsetHeight-.55*h))
   focus=ease((.95-work.getBoundingClientRect().top/h)/.55)
   ending=ease((1-contact.getBoundingClientRect().top/h)/.72)
-  sceneDepth=reduced.matches?0:scrollY/h
+  sceneDepth=reduced.matches?(focus>.5?2.3:0):scrollY/h
   if(!native&&!paused)velocity=Math.min(1,Math.max(-1,velocity+(scrollY-lastScroll)/h*2))
   lastScroll=scrollY
   const positions=projects.map(project=>{
@@ -585,6 +436,7 @@ addEventListener('keydown',event=>{
   }
 })
 function layout(){
+  if(reduced.matches&&opening)reveal()
   const moving=!reduced.matches&&!onTouch()
   document.documentElement.classList.toggle('moving',moving)
   lastPosition.length=0
@@ -608,8 +460,6 @@ function settle(){
   if(!scrolling)return
   clearTimeout(settleTimer)
   scrolling=false
-  pendingResizes.forEach(resize=>resize())
-  pendingResizes.clear()
   scroll()
   refresh()
 }
@@ -636,13 +486,14 @@ reduced.onchange=layout
 touchScreen.onchange=layout
 addEventListener('scroll',onScroll,{passive:true})
 addEventListener('resize',()=>{if(!scrolling)scroll()})
-sculpture().catch(error=>{
-  console.warn('Static sculpture fallback',error)
-}).finally(()=>{
-  if(views.length)return
-  document.body.classList.add('static')
-  orbits.hidden=true
-  studies.forEach(canvas=>delete canvas.dataset.renderer)
+createOcean(refresh).then(draw=>{
+  paint=draw
+  $('.controls').hidden=false
+  previous=performance.now()
+  refresh()
+}).catch(error=>{
+  document.body.classList.add('static-studies')
+  console.warn('Using static reef artwork',error)
 })
 
 async function simulate(){

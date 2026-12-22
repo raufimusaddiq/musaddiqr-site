@@ -36,13 +36,14 @@ def main():
         chrome = sys.argv[1] if len(sys.argv) > 1 else os.getenv('CHROME')
         options = {'executable_path': chrome} if chrome else {'channel': 'chrome'}
         browser = playwright.chromium.launch(**options)
-        page = browser.new_page(device_scale_factor=2)
+        page = browser.new_page(device_scale_factor=int(os.getenv('ART_SCALE', '2')))
         page.route('**/*', serve)
         page.on('pageerror', lambda e: print(e, file=sys.stderr))
+        page.on('console', lambda msg: print(msg.text, file=sys.stderr) if msg.type == 'error' else None)
         page.goto('http://localhost/')
         page.wait_for_function('!!window.render', timeout=12000)
 
-        def capture(kind, width, height, phase=.06):
+        def capture(kind, width, height, phase=.065):
             page.set_viewport_size({'width': width, 'height': height})
             page.evaluate('args => window.render(...args)', [kind, phase])
             frame = Image.open(BytesIO(page.screenshot(omit_background=kind == 'icon')))

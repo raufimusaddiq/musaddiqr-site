@@ -1,11 +1,10 @@
 // Coordinates are in world units, with +Y up and +Z towards the reader.
-// A kit of solid parts is shared by the six studies, the scenario player
-// and the objects that drift through the margins of the portfolio.
+// One shared mesh for the six studies and the interactive scenario player.
 const {sin,cos,PI}=Math
 const tau=2*PI
-const navy=[.018,.052,.13], black=[.005,.018,.048], steel=[.08,.19,.29]
-const cyan=[.03,.91,.99], blue=[.10,.29,1], lime=[.78,1,.075]
-const white=[.88,.98,1], coral=[1,.32,.18], purple=[.53,.31,1]
+const navy=[.018,.096,.137], black=[.004,.036,.069], steel=[.11,.30,.38]
+const cyan=[.175,.79,.84], blue=[.065,.38,.626], lime=[.345,.945,.726], gold=[1.,.628,.26]
+const white=[.923,.957,.885], coral=[1.,.385,.244]
 const clamp=x=>Math.max(0,Math.min(1,x))
 function smooth(x){
   const v=clamp(x)
@@ -51,59 +50,118 @@ async function makeLabels(device){
 }
 
 const stride=20, maxParts=256
-export async function createWorkflows(device,format,samples){
-  const [code,atlas]=await Promise.all([
-    fetch('/assets/workflows.wgsl?v=493b388845').then(response=>response.text()),makeLabels(device)
-  ])
-  const module=device.createShaderModule({code})
-  const pipeline=await device.createRenderPipelineAsync({
-    layout:'auto',vertex:{module,entryPoint:'model'},
-    multisample:{count:samples},
-    fragment:{module,entryPoint:'finish',targets:[{format,blend:{
-      color:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'},
-      alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha'}
-    }}]},
-    depthStencil:{format:'depth24plus',depthWriteEnabled:true,depthCompare:'less'}
-  })
-  const indices=[]
-  // Sample the same grid at half density for the smaller touch canvases.
-  // Preserve the vertex IDs so the shader and the bevel positions match.
-  const strideUV=matchMedia('(pointer: coarse)').matches?2:1
-  for(let j=0;j<16;j+=strideUV)for(let i=0;i<64;i+=strideUV){
-    const v=j*65+i, right=v+strideUV, below=v+65*strideUV
-    indices.push(v,right,below,right,below,below+strideUV)
+export async function installOceanStudies(device,format,worldUniform,module,refresh){
+  const atlas=await makeLabels(device);
+  const count=4;
+  const shadowFormat='depth24plus';
+  const blend={color:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'},alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha'}};
+  const depthStencil={format:shadowFormat,depthWriteEnabled:true,depthCompare:'less'};
+  const [caster,solid,shade]=await Promise.all([
+    device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:'occluder'},depthStencil:{...depthStencil,depthBias:2,depthBiasSlopeScale:1.1}}),
+    device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:'model'},fragment:{module,entryPoint:'finish',targets:[{format,blend}]},multisample:{count},depthStencil}),
+    device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:'shadowPlane'},fragment:{module,entryPoint:'penumbra',targets:[{format,blend}]},multisample:{count},depthStencil:{format:shadowFormat,depthWriteEnabled:false,depthCompare:'always'}})
+  ]);
+  const indices=[];
+  const inc=matchMedia('(pointer:coarse)').matches?2:1;
+  for(let j=0;j<16;j+=inc)for(let i=0;i<64;i+=inc){
+    const v=j*65+i;
+    indices.push(v,v+inc,v+inc*65,v+inc,v+inc*66,v+inc*65);
   }
-  const grid=device.createBuffer({size:indices.length*2,usage:GPUBufferUsage.INDEX|GPUBufferUsage.COPY_DST})
-  device.queue.writeBuffer(grid,0,new Uint16Array(indices))
-  const sampler=device.createSampler({magFilter:'linear',minFilter:'linear',mipmapFilter:'linear',maxAnisotropy:4})
-  const data=new Float32Array(maxParts*stride)
-  const scene=new Assembly(data)
-  return function createView(){
-    const camera=device.createBuffer({size:16,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
-    const parts=device.createBuffer({size:data.byteLength,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST})
-    const group=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
-      {binding:0,resource:{buffer:camera}},{binding:1,resource:{buffer:parts}},
-      {binding:2,resource:atlas.createView()},{binding:3,resource:sampler}
-    ]})
-    return (pass,aspect,state)=>{
-      const {study,time,x,y}=state
-      const width=study===-1?Math.max(12,12*aspect):study===6?Math.max(12,3.9*aspect):12
-      const height=width/aspect
-      scene.reset()
-      if(study===-1)flyers(scene,width,height,state)
-      else if(study===6)walkthrough(scene,width,height,state)
-      else{
-        scene.pose(0,0,0,1,0,x*.13,.13+y*.12,()=>studies[study](scene,time))
-      }
-      if(!scene.count)return
-      device.queue.writeBuffer(camera,0,new Float32Array([width,height,time*.94,study===-1?0:.028]))
-      device.queue.writeBuffer(parts,0,data,0,scene.count*stride)
-      pass.setPipeline(pipeline)
-      pass.setBindGroup(0,group)
-      pass.setIndexBuffer(grid,'uint16')
-      pass.drawIndexed(indices.length,scene.count)
+  const grid=device.createBuffer({size:indices.length*2,usage:GPUBufferUsage.INDEX|GPUBufferUsage.COPY_DST});
+  device.queue.writeBuffer(grid,0,new Uint16Array(indices));
+  const sampler=device.createSampler({magFilter:'linear',minFilter:'linear',mipmapFilter:'linear',maxAnisotropy:4});
+  const cmp=device.createSampler({magFilter:'linear',minFilter:'linear',compare:'less-equal'});
+  const lightTexture=device.createTexture({format:shadowFormat,size:inc===2?[640,384]:[1024,576],usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.RENDER_ATTACHMENT});
+  const map=lightTexture.createView();
+  const data=new Float32Array(maxParts*stride);
+  const scene=new Assembly(data);
+  const targets=new Map();
+  function release(view){
+    const target=view.target;
+    if(!target)return;
+    view.target=null;
+    if(--target.users===0){
+      target.color.destroy();target.depth.destroy();
+      targets.delete(target.key);
     }
   }
+  function use(view,w,h){
+    const key=`${w}:${h}`;
+    if(view.target?.key===key)return view.target;
+    release(view);
+    let target=targets.get(key);
+    if(!target){
+      const attachment=fmt=>device.createTexture({size:[w,h],sampleCount:count,format:fmt,usage:GPUTextureUsage.RENDER_ATTACHMENT});
+      const color=attachment(format),depth=attachment(shadowFormat);
+      target={users:0,key,color,depth,c:color.createView(),d:depth.createView()};
+      targets.set(key,target);
+    }
+    view.target=target;target.users++;
+    return target;
+  }
+  const sceneList=[...document.querySelectorAll('.rules canvas'),document.querySelector('#orbits')];
+  const observed=sceneList.map((canvas,index)=>{
+    const context=canvas.getContext('webgpu');
+    if(!context)throw Error('No 3D canvas context');
+    context.configure({device,format,alphaMode:'premultiplied'});
+    const camera=device.createBuffer({size:48,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+    const parts=device.createBuffer({size:data.byteLength,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
+    const resources=[{buffer:camera},{buffer:parts},atlas.createView(),sampler,{buffer:worldUniform},map,cmp];
+    const bind=(pipeline,list)=>device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:list.map(binding=>({binding,resource:resources[binding]}))});
+    return {canvas,index,context,camera,parts,visible:false,cast:bind(caster,[0,1,4]),finish:bind(solid,[0,1,2,3,4,5,6]),penumbra:bind(shade,[0,4,5,6])};
+  });
+  const io=new IntersectionObserver(entries=>{
+    for(const e of entries){
+      const view=observed.find(a=>a.canvas===e.target);
+      view.visible=e.isIntersecting;
+      if(!view.visible)release(view);
+    }
+    refresh();
+  },{rootMargin:'80px 0px'});
+  const ro=new ResizeObserver(()=>refresh());
+  for(const view of observed){io.observe(view.canvas);ro.observe(view.canvas)}
+  function render(encoder,params){
+    const visible=[];
+    for(const v of observed){
+      if(v.visible){
+        const r=v.canvas.getBoundingClientRect();
+        if(r.width>0&&r.height>0)visible.push([v,r]);
+      }
+    }
+    for(const [v,rect] of visible){
+      const {canvas,index}=v;
+      const scale=Math.min(2,Math.max(1.5,devicePixelRatio),Math.sqrt(1200000/(rect.width*rect.height)));
+      const w=Math.max(1,Math.round(rect.width*scale)),h=Math.max(1,Math.round(rect.height*scale));
+      if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+      const aspect=w/h;
+      const width=index===6?Math.max(12,3.94*aspect):12.42;
+      const height=width/aspect;
+      scene.reset();
+      if(index===6)walkthrough(scene,width,height,params);
+      else scene.pose(0,0,0,1,0,params.x*.14,.115+params.y*.12,()=>studies[index](scene,params.time));
+      if(scene.count<1||scene.count>maxParts)throw Error('Workflow mesh count out of bounds');
+      device.queue.writeBuffer(v.camera,0,new Float32Array([width,height,params.time,.027,rect.x/innerWidth,rect.y/innerHeight,rect.width/innerWidth,rect.height/innerHeight,1/w,1/h,0,0]));
+      device.queue.writeBuffer(v.parts,0,data,0,scene.count*stride);
+      const draw=(pass,pipeline,group)=>{
+        pass.setPipeline(pipeline);pass.setBindGroup(0,group);
+        pass.setIndexBuffer(grid,'uint16');
+        pass.drawIndexed(indices.length,scene.count);
+      };
+      const shadow=encoder.beginRenderPass({colorAttachments:[],depthStencilAttachment:{view:map,depthLoadOp:'clear',depthClearValue:1,depthStoreOp:'store'}});
+      draw(shadow,caster,v.cast);
+      shadow.end();
+      const target=use(v,w,h);
+      const pass=encoder.beginRenderPass({colorAttachments:[{view:target.c,resolveTarget:v.context.getCurrentTexture().createView(),loadOp:'clear',clearValue:[0,0,0,0],storeOp:'discard'}],depthStencilAttachment:{view:target.d,depthLoadOp:'clear',depthClearValue:1,depthStoreOp:'discard'}});
+      pass.setPipeline(shade);pass.setBindGroup(0,v.penumbra);pass.draw(3);
+      draw(pass,solid,v.finish);pass.end();
+      if(!canvas.dataset.renderer)canvas.dataset.renderer='webgpu';
+    }
+  }
+  return {render,close(){
+    io.disconnect();ro.disconnect();
+    for(const view of observed){release(view);view.context.unconfigure();view.camera.destroy();view.parts.destroy();delete view.canvas.dataset.renderer}
+    atlas.destroy();grid.destroy();lightTexture.destroy();
+  }};
 }
 
 const identity=[1,0,0,0,1,0,0,0,1,0,0,0]
@@ -208,11 +266,11 @@ function clock(m,angle){
     m.line(.81*sin(a),.81*cos(a),.9*sin(a),.9*cos(a),.31,.058,white,5)
   }
   m.line(0,0,.48*sin(angle/12+1),.48*cos(angle/12+1),.36,.125,white)
-  m.line(0,0,.71*sin(angle),.71*cos(angle),.43,.085,lime)
+  m.line(0,0,.71*sin(angle),.71*cos(angle),.43,.085,gold)
   m.ball(0,0,.46,.13,coral)
 }
 function bell(m,ringing){
-  const color=ringing?coral:cyan
+  const color=ringing?coral:gold
   m.ball(0,.78,0,.17,color)
   m.part(0,0,0,1,1,1,0,color,3)
   m.pose(0,-.62,0,1,0,0,PI/2,()=>m.ring(0,0,0,.76,.095,color))
@@ -275,7 +333,7 @@ const studies=[
     m.pose(-4.32,-.08,0,1,0,.37,0,()=>terminal(m,cyan))
     m.pose(4.32,-.08,0,1,0,-.37,0,()=>terminal(m,lime,true))
     m.pose(mix(-2.20,1.82,travel),.17+.49*sin(PI*travel),.96,1-.24*Math.abs(2*travel-1),.12*cos(u*tau),.3*sin(t),0,()=>{
-      mail(m,u<.5?lime:cyan)
+      mail(m,u<.5?gold:cyan)
     })
     for(let i=0;i<3;i++)chevron(m,(u<.5?1:-1)*(i*.37-.36),-.98,.1,white,u<.5?1:-1)
   },
@@ -288,7 +346,7 @@ const studies=[
     for(let i=0;i<4;i++){
       const x=(i-1.5)*2.56, lift=Math.max(0,1-Math.abs(step-i-.5)*2)
       m.pose(x,-.29+.49*lift,.19+lift*.43,1.08,.055*lift,0,-.14*lift,()=>{
-        ticket(m,i<step?lime:cyan,`T${i+1}`,step>i+.5)
+        ticket(m,i<step?lime:gold,`T${i+1}`,step>i+.5)
       })
     }
   },
@@ -389,8 +447,8 @@ function walkthrough(m,width,height,{pathIndex,count,destination,broken,elapsed,
     m.pose(x,-.26*size,0,size*(active?1:.86),0,angle,.12,()=>{
       switch(pathIndex){
         case 0:
-          if(i===0)owner(m,hue)
-          else if(i===2)mail(m,hue,true)
+          if(i===0)owner(m,broken?coral:hue)
+          else if(i===2)mail(m,broken?gold:hue,true)
           else terminal(m,hue,i===3)
           break
         case 1:
@@ -422,69 +480,10 @@ function walkthrough(m,width,height,{pathIndex,count,destination,broken,elapsed,
   }
   m.pose(centre(at),size*(1.11+motion*.28),1.38,size*.59,.12*motion,0,0,()=>{
     if(reached){
-      if(pathIndex===0)mail(m,lime,false)
+      if(pathIndex===0)mail(m,gold,false)
       else if(stopped&&broken)m.ink(0,0,0,pathIndex===3?'WAIT':'STOP',.87,coral)
       else badge(m,broken?coral:lime,!broken)
     }else if(pathIndex===0)mail(m,white,true)
     else m.ball(0,0,0,.43,white)
   })
-}
-
-// Randomise the cast and orbital phase once, never the frame-to-frame motion.
-const pool=[0,1,2,3,4]
-for(let i=pool.length-1;i>0;i--){
-  const j=Math.floor(Math.random()*(i+1))
-  ;[pool[i],pool[j]]=[pool[j],pool[i]]
-}
-const cast=pool.map(kind=>({kind,offset:Math.random()*tau}))
-function flyers(m,width,height,{time,x,y,depth,reading,departure}){
-  if(departure<=0)return
-  const portrait=width<height
-  const show=smooth(departure)
-  for(let i=0;i<4;i++){
-    const {kind,offset}=cast[i]
-    const side=i%2?1:-1, row=i<2?1:-1
-    const t=offset+time*(i%2?tau/7:tau/8.75)+depth*(1+i*.2)
-    const orbit=.5+.5*cos(t)
-    const size=(.57+.34*orbit)*(portrait?Math.min(.91,height/25):1)*show*(1-.61*reading)
-    let u=side*(.374+.052*sin(t)), v=row*(.227+.074*cos(t*.8))
-    if(portrait){
-      u=.258*side+.085*sin(t)
-      v=row*(.312+.016*cos(t))
-    }
-    const repel=Math.exp(-22*((u-x)**2+(v+y)**2))
-    u=mix(u,side*.472,reading)+side*repel*.038
-    v+=(portrait?.012:.035)*(sin(depth*2+offset)-y)
-    const zoom=1+(1-show)*.45
-    u=side*Math.min(Math.abs(u),.5-size*1.82/width)
-    m.pose(width*u*zoom,height*v*zoom,0,size,.27*sin(t)+side*.22,.54*cos(t)-x*.54,.27*sin(t)+.18,()=>{
-      switch(kind){
-        case 0: // A flying dispatch, with wings hinged to its envelope.
-          for(const d of [-1,1])m.pose(d*.89,0,-.18,.84,d*(.42+.42*sin(3*t)),0,0,()=>{
-            for(let k=0;k<3;k++)m.part(d*(.42-.08*k),.28-k*.26,0,1.12-k*.23,.26,.23,.13,k===0?white:cyan,4)
-          })
-          mail(m,lime,false)
-          break
-        case 1:
-          clock(m,t*2)
-          m.pose(0,0,0,1,-.42,0,1.15,()=>m.ring(0,0,0,1.49,.043,lime))
-          break
-        case 2: // A key whose bow is a little three-pronged git fork.
-          m.pose(0,0,0,1,.74,0,0,()=>{
-            m.ring(0,.66,0,.67,.14,cyan)
-            m.pose(0,.66,0,.78,0,0,0,()=>branch(m,lime))
-            m.line(0,-.02,0,-1.34,0,.235,cyan)
-            for(const h of [-.87,-1.26])m.line(0,h,.38,h,0,.22,cyan)
-          })
-          break
-        case 3:
-          m.pose(0,0,0,1,.26*sin(t*4),0,.14,()=>bell(m,true))
-          break
-        default:
-          m.ball(0,0,0,.95,blue)
-          for(const r of [1.22,1.42,1.52])m.pose(0,0,0,1,.43,0,1.18,()=>m.ring(0,0,0,r,.048,r>1.4?cyan:lime))
-          m.ball(cos(t)*1.57,sin(t)*.67,sin(t)*1.42,.17,white)
-      }
-    })
-  }
 }

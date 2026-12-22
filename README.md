@@ -1,8 +1,8 @@
 # musaddiqr-site
 
-Signal Mountain, the static portfolio at `musaddiqr.com`. Serve `site/` on localhost
+Caldera reef, the static portfolio at `musaddiqr.com`. Serve `site/` on localhost
 or HTTPS. The WebGPU artwork and Rust ledger demo are progressive enhancements.
-The compiled WebAssembly and static sculpture capture ship with the page.
+The compiled WebAssembly, Canvas 2D fallback layers and workflow posters ship with the page.
 
 To rebuild the simulation after editing `scripts/echo.rs`:
 
@@ -19,10 +19,14 @@ Served by its own `caddy:2-alpine` container running `file_server`.
 ```
 site/index.html              the whole page
 site/assets/sections.css     homepage layout and responsive typography
-site/assets/sections.js      scroll choreography, renderer and simulation controls
+site/assets/sections.js      scroll choreography, project viewer and simulation controls
+site/assets/ocean.js         WebGPU scene, layered Canvas 2D fallback and texture loading
+site/assets/lighting.wgsl    shared uniform layout, sunlight and caustics
+site/assets/ocean.wgsl       underwater landscape, coral, fish and shadows
+site/assets/reef/            reef layers and fallback images for eight scenario states
 site/assets/terrain.wgsl     full-viewport liquid contour renderer
-site/assets/workflows.js     shared 3D parts, six agent workflows and flying objects
-site/assets/workflows.wgsl   instanced WebGPU geometry, enamel and pearl materials, lettering
+site/assets/workflows.js     shared 3D parts, six agent workflows and scenario player
+site/assets/workflows.wgsl   instanced geometry, shadow maps, materials and lettering
 site/assets/principles.wgsl  manta opening
 site/assets/manta-og.jpg     1200×630 Open Graph and Twitter preview
 site/assets/musaddiqr-story.jpg 1080×1920 Instagram Story with QR link
@@ -37,6 +41,13 @@ compose.yml                  the one service, on idx_default
 motion/src/                  two Remotion compositions
 motion/out/                  projects.mp4, agents.mp4 and their posters
 ```
+
+## Scene assets
+
+The renderer prepends `lighting.wgsl` to each of the four shader modules. The shared state
+is 44 floats (176 bytes); keep `ocean.js` and `scripts/og/og.html` in sync when it changes.
+After editing scripts, shaders, textures or styles, run `sh scripts/stamp-assets.sh` and
+commit the updated references. Render share artwork first if the opening changed.
 
 ## Share artwork
 

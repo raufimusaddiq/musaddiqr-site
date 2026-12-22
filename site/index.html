@@ -16,7 +16,7 @@
       requestAnimationFrame(()=>{history.scrollRestoration='auto'})
     },{once:true})
   }
-  if(!location.hash && navigation?.type!=='back_forward'){
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches && !location.hash && navigation?.type!=='back_forward'){
     document.documentElement.classList.add('arriving')
     setTimeout(()=>document.documentElement.classList.remove('arriving'),3000)
   }
@@ -27,8 +27,8 @@
 <link rel="icon" href="/assets/manta.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/manta-180.png">
 <link rel="preload" href="/assets/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/sections.css?v=9cf0a05c80">
-<meta name="theme-color" content="#06191e">
+<link rel="stylesheet" href="/assets/sections.css?v=f529ea0e95">
+<meta name="theme-color" content="#041927">
 <noscript><style>.rules canvas{background:var(--poster) center/contain no-repeat}</style></noscript>
 <link rel="preload" href="/assets/fonts/dela.woff2" as="font" type="font/woff2" crossorigin>
 <meta property="og:title" content="Raufi Musaddiq · Backend and agent infrastructure engineer">
@@ -36,23 +36,29 @@
 <meta property="og:type" content="profile">
 <meta property="og:description" content="Explore Raufi’s financial software, native desktop apps and tools for coding agents.">
 <meta property="og:url" content="https://musaddiqr.com/">
-<meta property="og:image" content="https://musaddiqr.com/assets/manta-og.jpg?v=06b2b80d09">
+<meta property="og:image" content="https://musaddiqr.com/assets/manta-og.jpg?v=f840106a79">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Raufi Musaddiq, backend engineer. A luminous coral manta glides through electric blue contours.">
+<meta property="og:image:alt" content="Raufi Musaddiq, backend engineer. A luminous coral manta glides through teal ocean contours.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Raufi Musaddiq · Backend and agent infrastructure engineer">
 <meta name="twitter:description" content="Financial software, native desktop apps and tools for coding agents.">
-<meta name="twitter:image" content="https://musaddiqr.com/assets/manta-og.jpg?v=06b2b80d09">
-<meta name="twitter:image:alt" content="Raufi Musaddiq and a luminous coral manta against blue contours.">
-<script type="module" src="/assets/sections.js?v=01aabc0726"></script>
+<meta name="twitter:image" content="https://musaddiqr.com/assets/manta-og.jpg?v=f840106a79">
+<meta name="twitter:image:alt" content="Raufi Musaddiq and a luminous coral manta against teal ocean contours.">
+<script type="module" src="/assets/sections.js?v=568a064a2d"></script>
 </head>
 <body>
+<canvas id="underwater" aria-hidden="true"></canvas>
 <canvas id="world" aria-hidden="true"></canvas>
 <button id="enter" hidden aria-label="Enter Raufi Musaddiq’s portfolio"><span>Click or scroll ↓</span></button>
 <header>
-  <a href="/" class="logo"><img src="/assets/manta.svg" alt="" width="44" height="44">Musaddiq.</a>
+  <a href="#home" aria-label="Musaddiq home" class="logo"><svg xmlns="http://www.w3.org/2000/svg" viewBox="1 4 62 55" width="44" height="42" aria-hidden="true">
+  <path fill="#ff8063" d="M3 30Q12 17 24 17L29 9Q32 15 35 9L40 17Q52 17 61 30Q47 27 39 40L34 44Q31 50 39 57Q28 52 29 44L24 40Q16 27 3 30Z"/>
+  <path fill="#fff5dc" d="M9 27Q18 19 26 19L29 9Q32 15 35 9L38 19Q46 19 55 27Q41 23 32 40Q23 23 9 27Z"/>
+  <g fill="#06191e"><circle cx="23" cy="24" r="3.5"/><circle cx="41" cy="24" r="3.5"/></g>
+  <g fill="#62f8ef"><circle cx="23" cy="24" r="1.6"/><circle cx="41" cy="24" r="1.6"/></g>
+</svg>Musaddiq.</a>
   <nav aria-label="Main"><a href="#work">Work</a><a href="#agents">Agents</a><a href="#about">About</a><a href="#contact">Contact ↗</a></nav>
 </header>
 <main id="home">
@@ -65,7 +71,7 @@
     <div class="transport">
       <a href="https://github.com/raufimusaddiq">GitHub ↗</a>
       <a href="https://raufimusaddiq.github.io/resume.pdf">Résumé ↗</a>
-      <a class="share" href="/assets/musaddiqr-story.jpg?v=de9058da4f" download>Share</a>
+      <a class="share" href="/assets/musaddiqr-story.jpg?v=7a397feeae" download>Share</a>
     </div>
   </section></div>
   <section id="work" class="wrap" aria-label="Project gallery" tabindex="-1">
@@ -204,11 +210,11 @@ const result = await run.result()</code></pre></figure>
 <footer id="contact"><div class="wrap" id="hire">
   <h2>Let’s talk.</h2><p>Open to remote backend and platform roles and selected projects.</p>
   <a class="email" href="mailto:raufi@musaddiqr.com">raufi@musaddiqr.com ↗</a>
-  <nav><a href="https://github.com/raufimusaddiq">GitHub ↗</a><a href="https://www.linkedin.com/in/raufi-musaddiq">LinkedIn ↗</a><a class="share" href="/assets/musaddiqr-story.jpg?v=de9058da4f" download>Share</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="#home">Top ↑</a></nav>
+  <nav><a href="https://github.com/raufimusaddiq">GitHub ↗</a><a href="https://www.linkedin.com/in/raufi-musaddiq">LinkedIn ↗</a><a class="share" href="/assets/musaddiqr-story.jpg?v=7a397feeae" download>Share</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="#home">Top ↑</a></nav>
 </div></footer>
 <dialog id="share" aria-labelledby="share-title">
   <button class="close-share" aria-label="Close share dialog">×</button>
-  <img loading="lazy" width="1080" height="1920" src="/assets/musaddiqr-story.jpg?v=de9058da4f" alt="Story preview with the manta, Raufi Musaddiq and a QR code for musaddiqr.com">
+  <img loading="lazy" width="1080" height="1920" src="/assets/musaddiqr-story.jpg?v=7a397feeae" alt="Story preview with the manta, Raufi Musaddiq and a QR code for musaddiqr.com">
   <div>
     <h2 id="share-title">Share this site</h2>
     <a href="https://musaddiqr.com/" class="address">musaddiqr.com</a>
@@ -219,13 +225,13 @@ const result = await run.result()</code></pre></figure>
     <h3>Instagram Stories</h3>
     <p>Save the image, then add it to your Story. For a tappable link, paste the copied URL into Instagram’s Link sticker.</p>
     <button id="share-file" hidden>Share Story image</button>
-    <a href="/assets/musaddiqr-story.jpg?v=de9058da4f" download>Save Story image ↓</a>
+    <a href="/assets/musaddiqr-story.jpg?v=7a397feeae" download>Save Story image ↓</a>
     <p id="share-status" role="status"></p>
   </div>
 </dialog>
 <div class="controls" hidden>
   <button id="motion" aria-label="Pause motion">Ⅱ</button>
-  <label for="time">Signal Mountain</label><input id="time" type="range" min="0" max="1000" value="0" aria-label="Bend the landscape">
+  <label for="time">Reef current</label><input id="time" type="range" min="0" max="1000" value="0" aria-label="Adjust reef current">
 </div>
 </body>
 </html>
