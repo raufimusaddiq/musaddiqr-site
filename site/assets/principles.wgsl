@@ -9,13 +9,13 @@ struct Ray {
   @location(1) coord:vec3f,
   @location(2) info:vec2f
 }
-// Instance 0 is the wing on a 192 by 64 grid. Instances 1-5 are the
-// tendrils, each a 2 by 64 strip drawn behind the wing.
-fn wing(vertexID:u32,id:u32)->Ray{
+// Instance 0 is the wing on a 192 by 64 grid; castWing uses 64 by 16.
+// Instances 1-5 are the tendrils, each a 2 by 64 strip drawn behind the wing.
+fn wing(vertexID:u32,id:u32,cols:u32,rows:u32)->Ray{
   let cell=vertexID/6u;
   let corner=array(0u,1u,2u,2u,1u,3u)[vertexID%6u];
-  let u=(f32(cell/64u+corner%2u)/select(192.,2.,id>0u)-.5)*2.;
-  let v=f32(cell%64u+corner/2u)/64.;
+  let u=(f32(cell/rows+corner%2u)/f32(cols)-.5)*2.;
+  let v=f32(cell%rows+corner/2u)/f32(rows);
   let wing=abs(u);
   let t=tau*world.phase+.045*world.seed;
   let beat=t*6.+6.*wing-2.*v;
@@ -80,10 +80,10 @@ fn wing(vertexID:u32,id:u32)->Ray{
 }
 
 @vertex fn fly(@builtin(vertex_index) id:u32,@builtin(instance_index) k:u32)->Ray{
-  return wing(id,k);
+  return wing(id,k,select(192u,2u,k>0u),64u);
 }
 @vertex fn castWing(@builtin(vertex_index) id:u32,@builtin(instance_index) k:u32)->Ray{
-  var v=wing(id,0u);
+  var v=wing(id,0u,64u,16u);
   let L=incoming(vec2f(.5,.42));
   let offset=vec2f(cos(f32(k)*2.39996),sin(f32(k)*2.39996))*sqrt((f32(k)+.5)/9.)*.057;
   let metric=vec2f(max(1.,world.aspect),max(1.,1./world.aspect));

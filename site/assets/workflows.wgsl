@@ -1,10 +1,12 @@
 @group(0) @binding(4) var<uniform> world:State;
-// Every part is one instance of a shared 65 by 17 vertex grid (64 by 16
-// quads). The basis carries the parent assembly's orientation and scale;
-// the part's half extents and corner radius are local.
+// Parts are batched by grid: round solids use the 65 by 17 vertex grid
+// (64 by 16 quads), rounded boxes/ink a 33 by 15 grid (eight arcs per
+// corner, twelve bevel steps), and lettering a flat four-vertex card.
+// The basis carries the parent assembly's orientation and scale; the
+// part's half extents and corner radius are local.
 //
 // material.w selects the shape:
-//   <0 lettering tile (-1 - label index), drawn on a flat card
+//   <0 lettering tile (-1 - label index), drawn as a flat quad
 //    0 rounded box   1 ellipsoid   2 torus   3 bell
 //    4 rounded box with a pearl finish   5 flat ink (lines and glyphs)
 struct Part {
@@ -33,45 +35,52 @@ fn shape(vertex:u32, instance:u32)->Surface {
   let size=vec3f(part.right.w,part.up.w,part.front.w);
   let base=mat3x3f(part.right.xyz,part.up.xyz,part.front.xyz);
   let r=part.origin.w;
-  let i=vertex%65u;
-  let j=vertex/65u;
-  let u=f32(i)/64.;
-  let v=f32(j)/16.;
-  let unit=circle(2.*pi*u);
   var p:vec3f;
-  var n:vec3f;
-  if(kind==1.){
-    let meridian=circle((v-.5)*pi);
-    let d=vec3f(unit*meridian.x,meridian.y);
-    n=normalize(d/size);
-    p=d*size;
-  }else if(kind==2.){
-    let section=circle(2.*pi*v);
-    n=vec3f(unit*section.x,section.y);
-    p=vec3f(unit*size.x,0.)+r*n;
-  }else if(kind==3.){
-    // A bell profile turned around the vertical axis, with a flared lip.
-    // The normal is the profile's tangent rotated a quarter turn.
-    let a=v*pi*.5;
-    let width=sin(a)*.56+.24*pow(v,8.);
-    let slope=.56*pi*.5*cos(a)+1.92*pow(v,7.);
-    let y=.76-1.38*(1.-cos(a));
-    p=vec3f(unit.x*width,y,unit.y*width);
-    n=normalize(vec3f(unit.x*sin(a)*1.38*pi*.5,slope,unit.y*sin(a)*1.38*pi*.5));
+  var n=vec3f(0.,0.,1.);
+  if(kind<0.){
+    // Lettering cards are exact flat quads.
+    p=vec3f(select(-size.x,size.x,(vertex&1u)!=0u),select(size.y,-size.y,(vertex&2u)!=0u),size.z);
+  }else if(kind>=1. && kind<=3.){
+    let i=vertex%65u;
+    let j=vertex/65u;
+    let u=f32(i)/64.;
+    let v=f32(j)/16.;
+    let unit=circle(2.*pi*u);
+    if(kind==1.){
+      let meridian=circle((v-.5)*pi);
+      let d=vec3f(unit*meridian.x,meridian.y);
+      n=normalize(d/size);
+      p=d*size;
+    }else if(kind==2.){
+      let section=circle(2.*pi*v);
+      n=vec3f(unit*section.x,section.y);
+      p=vec3f(unit*size.x,0.)+r*n;
+    }else{
+      // A bell profile turned around the vertical axis, with a flared lip.
+      // The normal is the profile's tangent rotated a quarter turn.
+      let a=v*pi*.5;
+      let width=sin(a)*.56+.24*pow(v,8.);
+      let slope=.56*pi*.5*cos(a)+1.92*pow(v,7.);
+      let y=.76-1.38*(1.-cos(a));
+      p=vec3f(unit.x*width,y,unit.y*width);
+      n=normalize(vec3f(unit.x*sin(a)*1.38*pi*.5,slope,unit.y*sin(a)*1.38*pi*.5));
+    }
   }else{
-    // Boxes and lettering cards. Four corner arcs of 16 steps each; the
+    // Rounded boxes and ink. Four corner arcs of eight samples each; the
     // bevel radius is separate from the outline radius so a thin ticket
     // keeps round corners without inflating the whole surface.
-    let sector=i%64u;
-    let corner=f32(sector/16u);
+    let i=vertex%33u;
+    let j=vertex/33u;
+    let sector=i%32u;
+    let corner=f32(sector/8u);
     let axis=sign(circle((corner+.5)*pi*.5));
-    let edge=circle((corner+f32(sector%16u)/15.)*pi*.5);
+    let edge=circle((corner+f32(sector%8u)/7.)*pi*.5);
     let bevel=min(r,size.z*.88);
-    let angle=(clamp(f32(j),1.,15.)-8.)*pi/14.;
+    let angle=(clamp(f32(j),1.,13.)-7.)*pi/12.;
     n=vec3f(edge*cos(angle),sin(angle));
     let xy=axis*(size.xy-r)+edge*(r-bevel);
     p=vec3f(xy,sign(angle)*(size.z-bevel))+bevel*n;
-    if(j==0u || j==16u){p=vec3f(0.,0.,sign(angle)*size.z);}
+    if(j==0u || j==14u){p=vec3f(0.,0.,sign(angle)*size.z);}
   }
   let pos=part.origin.xyz+base*p;
   let projected=pos.xy/(1.-pos.z*view.parallax);
@@ -91,8 +100,6 @@ fn shadowClip(p:vec3f)->vec4f{
 }
 @vertex fn occluder(@builtin(vertex_index) v:u32,@builtin(instance_index) id:u32)->@builtin(position) vec4f{
   let point=shape(v,id);
-  let kind=point.material.w;
-  if(kind<0. || kind==5.){return vec4f(3.,3.,2.,1.);}
   return shadowClip(point.point);
 }
 @vertex fn model(@builtin(vertex_index) v:u32,@builtin(instance_index) id:u32)->Surface{

@@ -1,4 +1,4 @@
-import {installOceanStudies} from '/assets/workflows.js?v=3e5ff5a41a'
+import {installOceanStudies} from '/assets/workflows.js?v=61ddf8bab4'
 
 const images={
   'fan':'/assets/reef/fan.webp?v=009e605be8',
@@ -20,14 +20,14 @@ function loadImage(name){
   if(!loads.has(name)){
     const image=new Image()
     image.src=images[name]
-    loads.set(name,image.decode().then(()=>{stills[name]=image}))
+    loads.set(name,image.decode().then(()=>{stills[name]=image;return image}))
   }
   return loads.get(name)
 }
 
 async function loadShaders(){
-  const files=['/assets/lighting.wgsl?v=6a5940c272','/assets/ocean.wgsl?v=d1826c9725','/assets/terrain.wgsl?v=4a1a26c3a0',
-    '/assets/principles.wgsl?v=0aaecb4194','/assets/workflows.wgsl?v=b34045532a']
+  const files=['/assets/lighting.wgsl?v=6a5940c272','/assets/ocean.wgsl?v=c230e8181e','/assets/terrain.wgsl?v=4a1a26c3a0',
+    '/assets/principles.wgsl?v=29a7a7f7fe','/assets/workflows.wgsl?v=dc24b087bd']
   return Promise.all(files.map(async url=>{
     const response=await fetch(url)
     if(!response.ok)throw Error(`Shader ${url}: ${response.status}`)
@@ -43,13 +43,22 @@ function loseDevice(reason){
 const under=document.querySelector('#underwater');
 const bg=document.querySelector('#world');
 const stills={};
-const current={gpu:null,flows:null,budget:1720000};
+const current={gpu:null,flows:null,budget:1720000,plates:'',fallback:false,staticStudies:false};
 const presets=['fan','staghorn','garden','ledge','anthias','butterfly'];
 const sprites=[];
 const tau=2*Math.PI;
 const {min,max,sin,cos,abs}=Math;
-let W=1,H=1,bufferWidth=1,bufferHeight=1;
-const fallback=under.getContext('2d',{alpha:false});
+let W=0,H=0,bufferWidth=0,bufferHeight=0,context2d,fallbackShown=false,resizeTimer,studiesObserver;
+const coarse=matchMedia('(pointer: coarse)');
+const fallbackContext=()=>context2d||(context2d=under.getContext('2d'));
+function streamReef(onImage){
+  for(const name of presets){
+    loadImage(name).then(image=>{
+      try{onImage?.(name,image)}catch(error){console.warn('Reef '+name,error)}
+      refresh();
+    },error=>console.warn('Reef '+name,error));
+  }
+}
 const swell=x=>{const u=max(0,min(x,1));return u*u*(3-2*u)}
 const reefColors=['#12a1bc','#ff8246','#fdd38e','#36b3fa','#badd51','#53d8a3','#ed5684','#137f99'];
 function place(name,x,base,width,aspect,light,fog,opacity,angle=0,shift=0,motion=1,flipped=false){
@@ -141,25 +150,29 @@ function drawOpening(g,portrait,t,{departure,tilt,yaw}){
 }
 function fallbackPaint(state){
   const {sceneDepth,ending,phase,focus,departure,progress,yaw,tilt,chapter}=state;
-  const g=fallback;
+  const g=fallbackContext();
   const portrait=W/H<.91;
   const name=current.plates;
   const d=swell((sceneDepth-.04)/1.12)*(1-ending);
   const t=phase*tau;
   const opacity=focus*(1-ending);
+  const day=stills[name+'-day'],deep=stills[name+'-deep'];
   g.setTransform(under.width/W,0,0,under.height/H,0,0);
   g.fillStyle='#041929';g.fillRect(0,0,W,H);
   if(!departure){drawOpening(g,portrait,t,state);return}
-  function layer(asset,weight,z){
-    if(!weight)return;
+  function layer(image,weight,z){
+    if(!image||!weight)return;
     const s=1.105+.05*sin(progress*Math.PI)+.038*d*z;
     let w=W*s,h=H*s;
     let x=W*(.5-yaw*.067*z+.009*sin(t*2))-.5*w;
     let y=H*(.5-tilt*.05*z-.031*d+.006*cos(t))-.5*h;
     g.globalAlpha=weight;
-    g.drawImage(stills[name+'-'+asset],x,y,w,h);
+    g.drawImage(image,x,y,w,h);
   }
-  layer('day',1,.62);layer('deep',d,1.32);
+  if(!deep)layer(day,1,.62);
+  else if(d===1)layer(deep,1,1.32);
+  else if(!day)layer(deep,1,1.32);
+  else{layer(day,1,.62);layer(deep,d,1.32)}
   g.globalAlpha=1;
   if(opacity>0){
     const tint=g.createLinearGradient(0,0,0,H);
@@ -172,13 +185,14 @@ function fallbackPaint(state){
   darkness.addColorStop(.55,`rgba(1,11,21,${.53*departure})`);darkness.addColorStop(1,'rgba(1,11,21,.36)');
   g.globalAlpha=1;g.fillStyle=darkness;g.fillRect(0,0,W,H);
   for(const item of sprites){
+    const image=stills[item.name];if(!image)continue;
     const [x,y,w,h,light,fog,op,angle,kind,delay,m]=item.values;
     g.save();
     g.translate(x*W,y*H);
     g.rotate(angle+sin(t*(kind?5:2)+delay)*(.018*m));
     g.scale(Math.sign(w),1);
     g.globalAlpha=min(1,op*(1-.69*fog)*light);
-    g.drawImage(stills[item.name],-abs(w)*W/2,-h*H,abs(w)*W,h*H);g.restore();
+    g.drawImage(image,-abs(w)*W/2,-h*H,abs(w)*W,h*H);g.restore();
   }
   g.fillStyle='rgba(1,12,25,.2)';g.globalAlpha=opacity;g.fillRect(0,0,W,H);g.globalAlpha=1;
   for(let n=0;n<98;n++){
@@ -187,45 +201,96 @@ function fallbackPaint(state){
     g.fillStyle=`rgba(172,236,247,${.14+.14*sin(n+t)})`;
     g.beginPath();g.arc(x,y,.6+n%7*.16,0,tau);g.fill();
   }
-  if(departure<1)drawOpening(g,portrait,t,state);
+  if(departure<1&&stills.manta&&stills['caldera-'+name])drawOpening(g,portrait,t,state);
 }
-function sizeScene(){
-  W=innerWidth;H=innerHeight;
-  const ds=min(Math.max(1.15,devicePixelRatio||1),1.5,Math.sqrt(current.budget/(W*H)));
-  bufferWidth=Math.round(W*ds);bufferHeight=Math.round(H*ds);
-  for(const c of [bg,under]){c.width=bufferWidth;c.height=bufferHeight}
-  if(current.fallback)loadPlates().catch(error=>console.warn('Reef resize',error));
+function clearFallback(){
+  if(!fallbackShown)return;
+  const g=fallbackContext();
+  g.setTransform(1,0,0,1,0,0);
+  g.clearRect(0,0,under.width,under.height);
+  fallbackShown=false;
+}
+function fit(canvas){
+  let resized=false;
+  if(canvas.width!==bufferWidth){canvas.width=bufferWidth;resized=true}
+  if(canvas.height!==bufferHeight){canvas.height=bufferHeight;resized=true}
+  return resized;
+}
+function sizeScene(force=false){
+  const width=innerWidth,height=innerHeight;
+  if(!force&&width===W&&height===H){
+    if(resizeTimer){clearTimeout(resizeTimer);resizeTimer=0}
+    return;
+  }
+  // Mobile address bars only change height; defer one settle resize so the
+  // backing store does not thrash while scrolling, unless the aspect side flips.
+  if(!force&&width===W&&coarse.matches&&abs(height-H)<=120&&(W/H<.91)===(width/height<.91)){
+    clearTimeout(resizeTimer);
+    resizeTimer=setTimeout(()=>{resizeTimer=0;sizeScene(true)},150);
+    return;
+  }
+  if(resizeTimer){clearTimeout(resizeTimer);resizeTimer=0}
+  const ds=min(Math.max(1.15,devicePixelRatio||1),1.5,Math.sqrt(current.budget/(width*height)));
+  const w=Math.round(width*ds),h=Math.round(height*ds);
+  if(width===W&&height===H&&w===bufferWidth&&h===bufferHeight)return;
+  W=width;H=height;bufferWidth=w;bufferHeight=h;
+  if(current.fallback){if(fit(under))fallbackShown=false}
+  else if(current.gpu)fit(bg);
   refresh();
 }
-
-async function loadPlates(){
+function requestPlate(name){
+  if(loads.has(name))return;
+  loadImage(name).then(refresh,error=>console.warn('Reef artwork',error));
+}
+function ensurePlates(departure){
   const format=W/H<.91?'tall':'wide';
-  const names=['caldera-'+format,format+'-day',format+'-deep','manta'];
-  await Promise.all(names.map(loadImage));
-  if(format===(W/H<.91?'tall':'wide')){
-    current.plates=format;
-    refresh();
-  }
+  current.plates=format;
+  if(departure<1){requestPlate('caldera-'+format);requestPlate('manta')}
+  if(departure>0){requestPlate(format+'-day');requestPlate(format+'-deep')}
+}
+function showStaticStudies(){
+  if(current.staticStudies)return;
+  current.staticStudies=true;
+  document.body.classList.add('static-studies');
+  if(studiesObserver){studiesObserver.disconnect();studiesObserver=null}
+}
+function observeStaticStudies(){
+  if(current.staticStudies||studiesObserver)return;
+  const agents=document.querySelector('#agents');
+  if(!agents)return;
+  studiesObserver=new IntersectionObserver(entries=>{
+    if(entries.some(entry=>entry.isIntersecting))showStaticStudies();
+  },{rootMargin:`${innerHeight}px 0px`});
+  studiesObserver.observe(agents);
+  const rect=agents.getBoundingClientRect();
+  if(location.hash==='#agents'||(rect.bottom>-innerHeight&&rect.top<innerHeight*2))showStaticStudies();
 }
 
+function closeFlows(){
+  if(!current.flows)return;
+  const flows=current.flows;
+  current.flows=null;
+  flows.close();
+}
 async function fallbackOnly(reason){
   if(current.fallback)return;
   current.fallback=true;
-  if(current.flows){current.flows.close();current.flows=null}
-  document.body.classList.add('static-studies');
+  closeFlows();
   if(reason)console.warn('Using layered reef fallback:',reason);
   current.gpu=null;bg.style.visibility='hidden';under.style.visibility='visible';
-  await loadPlates();
-  bg.dataset.renderer='canvas2d';
+  if(bg.dataset.renderer!=='canvas2d')bg.dataset.renderer='canvas2d';
+  fallbackContext();
+  if(fit(under))fallbackShown=false;
+  observeStaticStudies();
   refresh();
 }
-async function prepareGPU(texturesReady){
+async function prepareGPU(){
   const ad=await navigator.gpu?.requestAdapter();
   if(!ad)return fallbackOnly();
   const [device,sources]=await Promise.all([ad.requestDevice(),loadShaders()]);
   if(ad.info?.isFallbackAdapter || /swiftshader|llvmpipe/i.test(ad.info?.architecture||'')){
     current.budget=440000;
-    sizeScene();
+    sizeScene(true);
   }
   device.lost.then(reason=>loseDevice(reason.message));
   device.onuncapturederror=e=>loseDevice(e.error.message);
@@ -235,29 +300,50 @@ async function prepareGPU(texturesReady){
   const shaders=passes.map(source=>device.createShaderModule({code:common+'\n'+source}));
   const [module,shelfModule,mantaModule,workShader]=shaders;
   const infos=await Promise.all(shaders.map(shader=>shader.getCompilationInfo?.()??{messages:[]}));
+  if(current.fallback)return;
   const reports={messages:infos.flatMap(info=>Array.from(info.messages))};
   bg.dataset.shaderDiagnostics=String(reports.messages.length);
   const errors=reports.messages.filter(m=>m.type==='error');
   bg.dataset.shaderErrors=String(errors.length);
   if(errors.length)throw Error(errors.map(m=>`${m.lineNum}: ${m.message}`).join(';'));
   const blend={color:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'},alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha'}};
-  const shelves=await device.createRenderPipelineAsync({layout:'auto',vertex:{module:shelfModule,entryPoint:'vertex'},fragment:{module:shelfModule,entryPoint:'fragment',targets:[{format,blend}]}});
-  const manta=await device.createRenderPipelineAsync({layout:'auto',vertex:{module:mantaModule,entryPoint:'fly'},fragment:{module:mantaModule,entryPoint:'shade',targets:[{format,blend}]}});
-  const rayShadow=await device.createRenderPipelineAsync({layout:'auto',vertex:{module:mantaModule,entryPoint:'castWing'},fragment:{module:mantaModule,entryPoint:'wingShadow',targets:[{format,blend}]}});
-  const sky=await device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:'vertex'},fragment:{module,entryPoint:'fragment',targets:[{format}]}});
-  const flora=await device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:'frond'},fragment:{module,entryPoint:'reefShade',targets:[{format,blend:{color:{srcFactor:'one',dstFactor:'one-minus-src-alpha'},alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha'}}}]}});
-  const floraShadow=await device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:'frond'},fragment:{module,entryPoint:'reefShadow',targets:[{format,blend}]}});
   const state=new Float32Array(44),models=new Float32Array(48*12);
   const uniform=device.createBuffer({size:state.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
   const parts=device.createBuffer({size:models.byteLength,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
+  const pipelinesPromise=Promise.all([
+    device.createRenderPipelineAsync({layout:'auto',vertex:{module:shelfModule,entryPoint:'vertex'},fragment:{module:shelfModule,entryPoint:'fragment',targets:[{format,blend}]}}),
+    device.createRenderPipelineAsync({layout:'auto',vertex:{module:mantaModule,entryPoint:'fly'},fragment:{module:mantaModule,entryPoint:'shade',targets:[{format,blend}]}}),
+    device.createRenderPipelineAsync({layout:'auto',vertex:{module:mantaModule,entryPoint:'castWing'},fragment:{module:mantaModule,entryPoint:'wingShadow',targets:[{format,blend}]}}),
+    device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:'vertex'},fragment:{module,entryPoint:'fragment',targets:[{format}]}}),
+    device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:'frond'},fragment:{module,entryPoint:'reefShade',targets:[{format,blend:{color:{srcFactor:'one',dstFactor:'one-minus-src-alpha'},alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha'}}}]}}),
+    device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:'frond'},fragment:{module,entryPoint:'reefShadow',targets:[{format,blend}]}})
+  ]);
+  const flowsPromise=installOceanStudies(device,format,uniform,workShader,refresh).then(flows=>{
+    if(current.fallback){flows.close();return flows}
+    current.flows=flows;
+    return flows;
+  });
+  const [pipesResult,flowsResult]=await Promise.allSettled([pipelinesPromise,flowsPromise]);
+  if(current.fallback)return;
+  if(pipesResult.status==='rejected'||flowsResult.status==='rejected'){
+    if(flowsResult.status==='fulfilled')closeFlows();
+    throw pipesResult.status==='rejected'?pipesResult.reason:flowsResult.reason;
+  }
+  const [shelves,manta,rayShadow,sky,flora,floraShadow]=pipesResult.value;
   const bindOne=pipeline=>device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:uniform}}]});
   const reefBind=bindOne(shelves),mantaBind=bindOne(manta),wingBind=bindOne(rayShadow);
   const bind=device.createBindGroup({layout:sky.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:uniform}}]});
   const sampler=device.createSampler({minFilter:'linear',magFilter:'linear',mipmapFilter:'linear'});
   const groups={},castGroups={};
-  await texturesReady;
-  for(const name of presets){
-    let image=stills[name];
+  let failure;
+  try{failure=await device.popErrorScope()}
+  catch(error){if(current.fallback)return;closeFlows();throw error}
+  if(current.fallback)return;
+  if(failure){closeFlows();throw failure}
+  const context=bg.getContext('webgpu');
+  fit(bg);
+  context.configure({device,format,alphaMode:'opaque'});
+  const addReef=(name,image)=>{
     let cw=image.width,ch=image.height;
     const mips=5;
     const tex=device.createTexture({size:[cw,ch],format:'rgba8unorm',mipLevelCount:mips,usage:GPUTextureUsage.COPY_DST|GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.RENDER_ATTACHMENT});
@@ -267,16 +353,22 @@ async function prepareGPU(texturesReady){
       device.queue.copyExternalImageToTexture({source:level},{texture:tex,mipLevel:i,premultipliedAlpha:true},[cw,ch]);
       image=level;cw=cw>>1;ch=ch>>1;
     }
-    groups[name]=device.createBindGroup({layout:flora.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:uniform}},{binding:1,resource:{buffer:parts}},{binding:2,resource:tex.createView()},{binding:3,resource:sampler}]});
-    castGroups[name]=device.createBindGroup({layout:floraShadow.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:uniform}},{binding:1,resource:{buffer:parts}},{binding:2,resource:tex.createView()},{binding:3,resource:sampler}]});
-  }
-  current.flows=await installOceanStudies(device,format,uniform,workShader,refresh);
-  const failure=await device.popErrorScope();
-  if(failure)throw failure;
-  const context=bg.getContext('webgpu');
-  context.configure({device,format,alphaMode:'opaque'});
+    const view=tex.createView();
+    groups[name]=device.createBindGroup({layout:flora.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:uniform}},{binding:1,resource:{buffer:parts}},{binding:2,resource:view},{binding:3,resource:sampler}]});
+    castGroups[name]=device.createBindGroup({layout:floraShadow.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:uniform}},{binding:1,resource:{buffer:parts}},{binding:2,resource:view},{binding:3,resource:sampler}]});
+  };
+  let reefStarted=false;
+  const startReef=()=>{
+    if(reefStarted)return;
+    reefStarted=true;
+    streamReef((name,image)=>{
+      if(current.fallback)return;
+      addReef(name,image);
+    });
+  };
   let visible=false;
-  current.gpu=({phase,progress,yaw,tilt,wake,focus,ending,velocity,sceneDepth,chapter,departure,workflow})=>{
+  const render=({phase,progress,yaw,tilt,wake,focus,ending,velocity,sceneDepth,chapter,departure,workflow})=>{
+    if(departure>0)startReef();
     state.set([phase,progress,yaw,tilt,Number(wake.some((a,i)=>i%4>=2&&abs(a)>.0001)),0,0,bufferWidth/bufferHeight]);
     state.set(wake,8);
     state.set([focus,ending,velocity,sceneDepth,bufferWidth,bufferHeight,chapter,96.72262007,departure],32);
@@ -287,13 +379,14 @@ async function prepareGPU(texturesReady){
     if(departure>0){
       pass.setPipeline(sky);pass.setBindGroup(0,bind);pass.draw(3);
       pass.setPipeline(floraShadow);
-      sprites.forEach(({name},i)=>{pass.setBindGroup(0,castGroups[name]);pass.draw(24*24*6,1,0,i)});
+      sprites.forEach(({name},i)=>{if(castGroups[name]){pass.setBindGroup(0,castGroups[name]);pass.draw(24*24*6,1,0,i)}});
       pass.setPipeline(flora);
-      sprites.forEach(({name},i)=>{pass.setBindGroup(0,groups[name]);pass.draw(24*24*6,1,0,i)});
+      sprites.forEach(({name},i)=>{if(groups[name]){pass.setBindGroup(0,groups[name]);pass.draw(24*24*6,1,0,i)}});
     }
     if(departure<1){
       pass.setPipeline(shelves);pass.setBindGroup(0,reefBind);pass.draw(3);
-      pass.setPipeline(rayShadow);pass.setBindGroup(0,wingBind);pass.draw(6*192*64,9);
+      // castWing derives its 64x16 grid from the vertex ID; keep 9 shadow samples.
+      pass.setPipeline(rayShadow);pass.setBindGroup(0,wingBind);pass.draw(6*64*16,9);
       pass.setPipeline(manta);pass.setBindGroup(0,mantaBind);
       pass.draw(6*2*64,5,0,1);pass.draw(6*192*64);
     }
@@ -303,7 +396,9 @@ async function prepareGPU(texturesReady){
     if(!visible){
       visible=true;document.body.classList.remove('static-studies');bg.style.visibility='visible';under.style.visibility='hidden';bg.dataset.renderer='webgpu';
     }
-  }
+  };
+  if(current.fallback)return;
+  current.gpu=render;
   refresh();
 }
 
@@ -311,12 +406,23 @@ async function prepareGPU(texturesReady){
 export async function createOcean(requestFrame){
   refresh=requestFrame
   sizeScene()
-  addEventListener('resize',sizeScene)
-  const texturesReady=Promise.all(presets.map(loadImage))
-  await Promise.all([texturesReady,prepareGPU(texturesReady).catch(fallbackOnly)])
+  addEventListener('resize',()=>sizeScene())
+  await prepareGPU().catch(fallbackOnly)
+  let reefRequested=false
   return state=>{
     arrangement(state)
-    if(current.gpu) current.gpu(state)
-    else if(current.plates) fallbackPaint(state)
+    if(current.gpu){current.gpu(state);return}
+    if(!current.fallback)return
+    ensurePlates(state.departure)
+    if(state.departure>0&&!reefRequested){reefRequested=true;streamReef()}
+    const format=current.plates;
+    if(state.departure===0){
+      if(stills.manta&&stills['caldera-'+format]){
+        fallbackPaint(state);fallbackShown=true;
+      }else clearFallback();
+      return;
+    }
+    if(!stills[format+'-day']&&!stills[format+'-deep']){clearFallback();return}
+    fallbackPaint(state);fallbackShown=true;
   }
 }

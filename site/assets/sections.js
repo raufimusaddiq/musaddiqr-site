@@ -1,4 +1,4 @@
-import {createOcean} from '/assets/ocean.js?v=3f66cb53a5'
+import {createOcean} from '/assets/ocean.js?v=92822f2bca'
 
 const $ = selector => document.querySelector(selector)
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -194,34 +194,43 @@ const intro=$('.intro'), work=$('#work'), contact=$('#contact')
 const copies=projects.map(project=>project.querySelector('.copy'))
 const lastPosition=[]
 let selected=-1, lastProgress=-1
-let paused=reduced.matches, request, previous=0
+let paused=reduced.matches, request, previous=null
 let drag=null,spin=0
 let paint
 const wake=new Float32Array(24)
 
 function frame(now){
   request=undefined
-  if(document.hidden||!paint)return
+  if(document.hidden||!paint){previous=null;return}
+  if(viewer.open){previous=null;return}
   if(!paused){
     request=requestAnimationFrame(frame)
-    // Follow the browser's display cadence, including ProMotion frames.
-    const dt=Math.max(0,Math.min(.05,(now-previous)/1000))
+    // Follow the browser's display cadence, including slow frames and ProMotion.
+    // Pause and visibility clear previous so resuming does not fast-forward.
+    const dt=previous===null?0:Math.max(0,(now-previous)/1000)
+    previous=now
     clock+=dt
     if(!opening)departure=limit(departure+dt*1.38)
-    if(!drag)phase=(phase+dt*(1/35+spin)+1)%1
-    spin*=Math.exp(-5*dt)
-    velocity*=Math.exp(-5*dt)
+    const decay=Math.exp(-5*dt)
+    if(!drag){
+      phase=(phase+dt/35+spin*(1-decay)/5)%1
+      if(phase<0)phase+=1
+    }
+    spin*=decay
+    velocity*=decay
     elapsed=limit(elapsed+dt*.65)
-    for(let i=23;i>=4;i--)wake[i]+=(wake[i-4]-wake[i])*Math.min(1,dt*14)
-    wake[2]*=Math.exp(-13*dt)
-    wake[3]*=Math.exp(-13*dt)
-    yaw+=(pointerX-yaw)*dt*4
-    tilt+=(pointerY-tilt)*dt*4
+    const wakeFollow=1-Math.exp(-14*dt)
+    for(let i=23;i>=4;i--)wake[i]+=(wake[i-4]-wake[i])*wakeFollow
+    const wakeDecay=Math.exp(-13*dt)
+    wake[2]*=wakeDecay
+    wake[3]*=wakeDecay
+    const pointerFollow=1-Math.exp(-4*dt)
+    yaw+=(pointerX-yaw)*pointerFollow
+    tilt+=(pointerY-tilt)*pointerFollow
     if(!opening&&!document.body.classList.contains('reading')&&document.activeElement!==slider){
       const value=Math.round(phase*1000)
       if(slider.valueAsNumber!==value)slider.value=value
     }
-    previous=now
   }
   const path=paths[pathIndex]
   paint({
@@ -231,25 +240,25 @@ function frame(now){
   })
 }
 function refresh(){
-  if(request===undefined&&!document.hidden)request=requestAnimationFrame(frame)
+  if(!viewer.open&&request===undefined&&!document.hidden)request=requestAnimationFrame(frame)
 }
+viewer.addEventListener('close',()=>{previous=null;refresh()})
 document.addEventListener('visibilitychange',()=>{
+  previous=null
   if(document.hidden){
     cancelAnimationFrame(request)
     request=undefined
-  }else{
-    previous=performance.now()
-    refresh()
-  }
+  }else refresh()
 })
 function setPaused(value){
   paused=value
+  previous=null
   if(paused){spin=0;wake.fill(0);elapsed=1;if(!opening)departure=1}
   motion.innerHTML=paused?'<svg width="14" height="14" viewBox="0 0 16 16"><path fill="currentColor" d="M3 1L15 8L3 15Z"/></svg>':'<svg width="14" height="14" viewBox="0 0 16 16"><path fill="currentColor" d="M3 1H6V15H3ZM10 1H13V15H10Z"/></svg>'
   motion.setAttribute('aria-label',paused?'Play motion':'Pause motion')
   refresh()
 }
-motion.onclick=()=>{previous=performance.now();setPaused(!paused)}
+motion.onclick=()=>setPaused(!paused)
 slider.oninput=()=>{phase=slider.valueAsNumber/1000;setPaused(true)}
 for(const element of [document.body]){
   element.onpointerdown=e=>{
@@ -267,15 +276,17 @@ for(const element of [document.body]){
       if(!drag||dx<6)return
       drag.tracking=true
     }
-    const r=main.getBoundingClientRect()
     const held=drag?.id===e.pointerId
+    if(paused&&!held)return
+    const r=main.getBoundingClientRect()
     const dx=held?e.clientX-drag.x:e.movementX
     const dy=held?e.clientY-drag.y:e.movementY
     if(held){
       phase=(phase+dx/r.width+1)%1
       spin=Math.max(-.75,Math.min(.75,dx/r.width*1000/Math.max(8,e.timeStamp-drag.t)))
-      Object.assign(drag,{x:e.clientX,y:e.clientY,t:e.timeStamp})
-      slider.value=Math.round(phase*1000)
+      drag.x=e.clientX;drag.y=e.clientY;drag.t=e.timeStamp
+      const value=Math.round(phase*1000)
+      if(slider.valueAsNumber!==value)slider.value=value
       if(paused)refresh()
     }
     if(paused)return
@@ -489,7 +500,7 @@ addEventListener('resize',()=>{if(!scrolling)scroll()})
 createOcean(refresh).then(draw=>{
   paint=draw
   $('.controls').hidden=false
-  previous=performance.now()
+  previous=null
   refresh()
 }).catch(error=>{
   document.body.classList.add('static-studies')

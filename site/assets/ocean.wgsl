@@ -99,72 +99,15 @@ fn shoal(p:vec2f, t:f32, base:f32)->f32{
   let ink=vec3f(.006,.036,.099);
   let blue=vec3f(.012,.29,.48);
   let aqua=vec3f(.018,.71,.7);
-  var water=mix(ink,blue,exp(-sy*2.7));
-  water+=aqua*(.21+.69*light)*exp(-3.68*sy);
-  water+=vec3f(.28,.83,.84)*beams*1.18;
-  water+=vec3f(.47,.79,.96)*pulse((ray.x-sun)*5.1)*exp(-sy*9.);
-  var rip=sy; if(sy<.35){rip+=.022*(fb(ray*vec2f(17.,45.)+sin(timer))-.4);}
-  if(rip<.326){
-    let v=max(.042,.32-rip);
-    let pos=vec2f((ray.x-sun)*metric.x*.86,.52)/v;
-    let wave=waves(pos*2.64, timer);
-    let gleam=(.28+.72*pulse(focus*1.05));
-    let see=1.-smoothstep(.015,.247,rip);
-    let sparkle=vec3f(.65,.96,1.)*wave*1.85*gleam;
-    water=mix(water,water*(.28+.39*wave)+sparkle*.85,see);
-  }
   let beamColor=mix(vec3f(.16,.76,.83),accent,.83*gallery);
   let dither=fract(52.982*fract(dot(floor(px.xy),vec2f(.06711056,.00583715))))-.5;
-  let expanse=mix(water,water*.42+beamColor*(.17*light+.81*beams)*exp(-sy*1.5),gallery)+beamColor*(.26*beams+.19*read*light)+vec3f(.03,.17,.28)*pulse((ray.y-.69+depth*.12)*4.3)*(.29+.71*light);
-  var col=expanse;
-  let hall=ray+vec2f(.03*sin(timer)+travel*.033,0.);
-  if(ray.y>-.1){
-    for(var k=0;k<5;k++){
-      let j=f32(k);
-      let z=j*.25;
-      let u=(uv+gaze*(.41+.96*z)+wake*(.46+.52*z));
-      let x=(u.x-.5)*mix(1.,.69,mobile)+.5+.04*sin(travel*.42)*z+.038*travel*(.44+z*1.23);
-      let side=select(1.,-1.,k%2==1);
-      let xx=(x-.5)*side+.5;
-      let panning=sin(travel*.78+j*1.57);
-      let m=vec2f(x*(4.4+j*.36),j*8.87+.98);
-      let shape=fb(m);
-      let rough=fb(m*7.);
-      let peak=smoothstep(.53,1.04,xx)*(.27+.29*z)*(.74+.35*panning);
-      let stack= .32*pulse((xx-.891-.12*panning)*13.) + .15*pulse((xx-.68)*20.);
-      let mountain=peak+.44*stack;
-      let ledge=.712+.091*j-.45*(shape-.46)-.132*(rough-.5)-mountain;
-      let height=ledge-(.1+.195*z)*dive+.017*depth+.08*sin(travel*.76+j*1.3)*read-.056*rise;
-      if(u.y+accel*(1.+z)<height-.020){continue;}
-      let fine=fb(vec2f(x*166.,u.y*59.+8.*j));
-      let d=u.y-height+.036*(fine-.5)+accel*(1.+z);
-      if(d>0.){
-        let rock=fb(vec2f(x*25.+j*126.,u.y*11.));
-        let shade=.37+.63*sat(.69*rough+.83*rock-.3);
-        let dark=vec3f(.004,.023,.051);
-        let mist=vec3f(.01,.31,.46);
-        let mass=mix(mist,dark,pow(z,.63))*(.53+.47*light);
-        let haze=vec3f(.02,.24,.38)*sat(1.-z*1.4)*exp(-d*4.);
-        let cliff=mix(vec3f(.01,.17,.26),beamColor,.38*gallery);
-        let rim=(.025+.2*light)*exp(-d*30.)*sat(fine*1.61);
-        col=(mass*shade+haze+cliff*rim)*(.57+.66*fine);
-        col+=cliff*.081*(.44+rock)*exp(-d*3.2);
-      }
-    }
-  }
-  let floorH=.82+.043*sin(hall.x*5.44+travel*.35)+.055*(hall.x-.48)-.086*dive+.28*read;
-  let under=uv.y+gaze.y+wake.y-floorH;
-  if(under>0.){
-    let floorP=vec2f((hall.x-.3)*metric.x*1.5,.63)/(under+.11);
-    let rayMask=pulse((hall.x-.44)*3.2);
-    let sand=waves(floorP*1.6, timer);
-    let s=mix(vec3f(.007,.06,.103),vec3f(.037,.43,.56),.83*rayMask)*(.55+.71*sand);
-    col=mix(col,s,smoothstep(.0,.085,under)*(.71+.24*light));
-  }
+  var col=vec3f(0.);
   let low=uv+gaze*1.53+wake*1.04;
   let cliffx=low.x+.096*sin(travel*.87)+.025*sin(travel*2.2);
   let ridge=.98+.16*sin(cliffx*4.+.15)-.47*smoothstep(.65,1.12,cliffx)-.21*smoothstep(.7,1.,1.-cliffx)-.22*dive+.12*rise;
-  if(low.y>ridge-.15){
+  var cliffHit=false;
+  // .137 conservatively exceeds the positive rocky/sand detail terms.
+  if(low.y>ridge-.137){
     let rocky=fb(vec2f(cliffx*14.65,low.y*6.3));
     let sand=fb(vec2f(cliffx*86.,low.y*55.84));
     let d=low.y-ridge+.152*(rocky-.4)+.095*(sand-.53);
@@ -175,6 +118,79 @@ fn shoal(p:vec2f, t:f32, base:f32)->f32{
       col=c+vec3f(.002,.029,.049)*(.6+edge)*rocky;
       let sparkle=dust(low*metric*91.,.17);
       col+=sparkle*beamColor*sat(.66+rocky)*(.11+.63*read)*edge;
+      cliffHit=true;
+    }
+  }
+  if(!cliffHit){
+    let hall=ray+vec2f(.03*sin(timer)+travel*.033,0.);
+    var mountainHit=false;
+    if(ray.y>-.1){
+      // Front-to-back layers: nearest first, exit on the first hit.
+      for(var i=0;i<5;i++){
+        let j=4.-f32(i);
+        let z=j*.25;
+        let u=(uv+gaze*(.41+.96*z)+wake*(.46+.52*z));
+        let x=(u.x-.5)*mix(1.,.69,mobile)+.5+.04*sin(travel*.42)*z+.038*travel*(.44+z*1.23);
+        let side=select(1.,-1.,i%2==1);
+        let xx=(x-.5)*side+.5;
+        let panning=sin(travel*.78+j*1.57);
+        let peak=smoothstep(.53,1.04,xx)*(.27+.29*z)*(.74+.35*panning);
+        let stack= .32*pulse((xx-.891-.12*panning)*13.) + .15*pulse((xx-.68)*20.);
+        let mountain=peak+.44*stack;
+        let rayY=u.y+accel*(1.+z);
+        // 1.004 conservatively bounds fb() from above (max 1.003125).
+        let ledgeMin=.712+.091*j-.45*(1.004-.46)-.132*(1.004-.5)-mountain;
+        let heightMin=ledgeMin-(.1+.195*z)*dive+.017*depth-.08*read-.056*rise;
+        if(rayY<heightMin-.020){continue;}
+        let m=vec2f(x*(4.4+j*.36),j*8.87+.98);
+        let shape=fb(m);
+        let rough=fb(m*7.);
+        let ledge=.712+.091*j-.45*(shape-.46)-.132*(rough-.5)-mountain;
+        let height=ledge-(.1+.195*z)*dive+.017*depth+.08*sin(travel*.76+j*1.3)*read-.056*rise;
+        if(rayY<height-.020){continue;}
+        let fine=fb(vec2f(x*166.,u.y*59.+8.*j));
+        let d=u.y-height+.036*(fine-.5)+accel*(1.+z);
+        if(d>0.){
+          let rock=fb(vec2f(x*25.+j*126.,u.y*11.));
+          let shade=.37+.63*sat(.69*rough+.83*rock-.3);
+          let dark=vec3f(.004,.023,.051);
+          let mist=vec3f(.01,.31,.46);
+          let mass=mix(mist,dark,pow(z,.63))*(.53+.47*light);
+          let haze=vec3f(.02,.24,.38)*sat(1.-z*1.4)*exp(-d*4.);
+          let cliff=mix(vec3f(.01,.17,.26),beamColor,.38*gallery);
+          let rim=(.025+.2*light)*exp(-d*30.)*sat(fine*1.61);
+          col=(mass*shade+haze+cliff*rim)*(.57+.66*fine);
+          col+=cliff*.081*(.44+rock)*exp(-d*3.2);
+          mountainHit=true;
+          break;
+        }
+      }
+    }
+    if(!mountainHit){
+      var water=mix(ink,blue,exp(-sy*2.7));
+      water+=aqua*(.21+.69*light)*exp(-3.68*sy);
+      water+=vec3f(.28,.83,.84)*beams*1.18;
+      water+=vec3f(.47,.79,.96)*pulse((ray.x-sun)*5.1)*exp(-sy*9.);
+      var rip=sy; if(sy<.35){rip+=.022*(fb(ray*vec2f(17.,45.)+sin(timer))-.4);}
+      if(rip<.247){
+        let v=max(.042,.32-rip);
+        let pos=vec2f((ray.x-sun)*metric.x*.86,.52)/v;
+        let wave=waves(pos*2.64, timer);
+        let gleam=(.28+.72*pulse(focus*1.05));
+        let see=1.-smoothstep(.015,.247,rip);
+        let sparkle=vec3f(.65,.96,1.)*wave*1.85*gleam;
+        water=mix(water,water*(.28+.39*wave)+sparkle*.85,see);
+      }
+      col=mix(water,water*.42+beamColor*(.17*light+.81*beams)*exp(-sy*1.5),gallery)+beamColor*(.26*beams+.19*read*light)+vec3f(.03,.17,.28)*pulse((ray.y-.69+depth*.12)*4.3)*(.29+.71*light);
+    }
+    let floorH=.82+.043*sin(hall.x*5.44+travel*.35)+.055*(hall.x-.48)-.086*dive+.28*read;
+    let under=uv.y+gaze.y+wake.y-floorH;
+    if(under>0.){
+      let floorP=vec2f((hall.x-.3)*metric.x*1.5,.63)/(under+.11);
+      let rayMask=pulse((hall.x-.44)*3.2);
+      let sand=waves(floorP*1.6, timer);
+      let s=mix(vec3f(.007,.06,.103),vec3f(.037,.43,.56),.83*rayMask)*(.55+.71*sand);
+      col=mix(col,s,smoothstep(.0,.085,under)*(.71+.24*light));
     }
   }
   for(var i=0;i<2;i++){
@@ -249,6 +265,7 @@ struct Branch {
 }
 @fragment fn reefShade(v:Branch)->@location(0) vec4f {
   let c=textureSample(colony,linearSampler,v.uv);
+  if(c.a==0.){return vec4f(0.);}
   let part=items[v.index];
   let t=world.phase*6.283185;
   let pos=v.screen;

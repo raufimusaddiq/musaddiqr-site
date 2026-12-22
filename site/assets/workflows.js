@@ -13,6 +13,8 @@ function smooth(x){
 const mix=(a,b,t)=>a+(b-a)*t
 const labels=['T1','T2','T3','T4','WORKTREE','a1f3c9e','PR','fix/login','feat/ledger','docs/api',
   'A','B','C','</>','>_','WAIT','STOP']
+const lights=[coral,lime,cyan], owners=[cyan,lime,coral]
+const ticketTags=['A','B','C'], ticketNames=['T1','T2','T3','T4'], branchNames=['fix/login','feat/ledger','docs/api']
 
 // Only type is rasterised. The printed faces follow the solid objects in 3D.
 async function makeLabels(device){
@@ -50,6 +52,47 @@ async function makeLabels(device){
 }
 
 const stride=20, maxParts=256
+function indexGrid(cols,rows,inc=1){
+  const out=[]
+  for(let j=0;j<rows-1;j+=inc)for(let i=0;i<cols-1;i+=inc){
+    const v=j*cols+i
+    out.push(v,v+inc,v+inc*cols,v+inc,v+inc*(cols+1),v+inc*cols)
+  }
+  return out
+}
+function indexBox(rows){
+  const cols=33, out=[]
+  for(let r=0;r<rows.length-1;r++){
+    const a=rows[r]*cols, b=rows[r+1]*cols
+    for(let i=0;i<cols-1;i++){
+      if(r===0)out.push(a+i+1,b+i+1,b+i)
+      else if(r===rows.length-2)out.push(a+i,a+i+1,b+i)
+      else out.push(a+i,a+i+1,b+i,a+i+1,b+i+1,b+i)
+    }
+  }
+  return out
+}
+function packParts(src,dst,count,counts){
+  let full=0,box=0,flat=0,letter=0
+  for(let i=0;i<count;i++){
+    const k=src[i*stride+19]
+    if(k<0)letter++
+    else if(k===5)flat++
+    else if(k>=1&&k<=3)full++
+    else box++
+  }
+  let pf=0, pb=full*stride, pfl=(full+box)*stride, pt=(full+box+flat)*stride
+  for(let i=0;i<count;i++){
+    const o=i*stride, k=src[o+19]
+    let d
+    if(k<0){d=pt;pt+=stride}
+    else if(k===5){d=pfl;pfl+=stride}
+    else if(k>=1&&k<=3){d=pf;pf+=stride}
+    else{d=pb;pb+=stride}
+    for(let c=0;c<stride;c++)dst[d+c]=src[o+c]
+  }
+  counts[0]=full;counts[1]=box;counts[2]=flat;counts[3]=letter
+}
 export async function installOceanStudies(device,format,worldUniform,module,refresh){
   const atlas=await makeLabels(device);
   const count=4;
@@ -61,19 +104,27 @@ export async function installOceanStudies(device,format,worldUniform,module,refr
     device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:'model'},fragment:{module,entryPoint:'finish',targets:[{format,blend}]},multisample:{count},depthStencil}),
     device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:'shadowPlane'},fragment:{module,entryPoint:'penumbra',targets:[{format,blend}]},multisample:{count},depthStencil:{format:shadowFormat,depthWriteEnabled:false,depthCompare:'always'}})
   ]);
-  const indices=[];
   const inc=matchMedia('(pointer:coarse)').matches?2:1;
-  for(let j=0;j<16;j+=inc)for(let i=0;i<64;i+=inc){
-    const v=j*65+i;
-    indices.push(v,v+inc,v+inc*65,v+inc,v+inc*66,v+inc*65);
-  }
-  const grid=device.createBuffer({size:indices.length*2,usage:GPUBufferUsage.INDEX|GPUBufferUsage.COPY_DST});
-  device.queue.writeBuffer(grid,0,new Uint16Array(indices));
+  const fullIndices=indexGrid(65,17,inc);
+  const boxRows=inc===2?[0,1,3,5,7,9,11,13,14]:[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14];
+  const boxIndices=indexBox(boxRows);
+  const flatIndices=[0,1,2,1,3,2];
+  const makeGrid=list=>{
+    const data=new Uint16Array(list);
+    const buffer=device.createBuffer({size:data.byteLength,usage:GPUBufferUsage.INDEX|GPUBufferUsage.COPY_DST});
+    device.queue.writeBuffer(buffer,0,data);
+    return buffer;
+  };
+  const gridFull=makeGrid(fullIndices), gridBox=makeGrid(boxIndices), gridFlat=makeGrid(flatIndices);
   const sampler=device.createSampler({magFilter:'linear',minFilter:'linear',mipmapFilter:'linear',maxAnisotropy:4});
   const cmp=device.createSampler({magFilter:'linear',minFilter:'linear',compare:'less-equal'});
   const lightTexture=device.createTexture({format:shadowFormat,size:inc===2?[640,384]:[1024,576],usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.RENDER_ATTACHMENT});
   const map=lightTexture.createView();
   const data=new Float32Array(maxParts*stride);
+  const sorted=new Float32Array(maxParts*stride);
+  const counts=[0,0,0,0];
+  const cameraData=new Float32Array(12);
+  const visible=[];
   const scene=new Assembly(data);
   const targets=new Map();
   function release(view){
@@ -86,20 +137,21 @@ export async function installOceanStudies(device,format,worldUniform,module,refr
     }
   }
   function use(view,w,h){
-    const key=`${w}:${h}`;
-    if(view.target?.key===key)return view.target;
+    if(view.target&&view.target.w===w&&view.target.h===h)return view.target;
     release(view);
+    const key=`${w}:${h}`;
     let target=targets.get(key);
     if(!target){
       const attachment=fmt=>device.createTexture({size:[w,h],sampleCount:count,format:fmt,usage:GPUTextureUsage.RENDER_ATTACHMENT});
       const color=attachment(format),depth=attachment(shadowFormat);
-      target={users:0,key,color,depth,c:color.createView(),d:depth.createView()};
+      target={users:0,key,w,h,color,depth,colorView:color.createView(),depthView:depth.createView()};
       targets.set(key,target);
     }
     view.target=target;target.users++;
     return target;
   }
   const sceneList=[...document.querySelectorAll('.rules canvas'),document.querySelector('#orbits')];
+  const byCanvas=new Map();
   const observed=sceneList.map((canvas,index)=>{
     const context=canvas.getContext('webgpu');
     if(!context)throw Error('No 3D canvas context');
@@ -108,11 +160,13 @@ export async function installOceanStudies(device,format,worldUniform,module,refr
     const parts=device.createBuffer({size:data.byteLength,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
     const resources=[{buffer:camera},{buffer:parts},atlas.createView(),sampler,{buffer:worldUniform},map,cmp];
     const bind=(pipeline,list)=>device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:list.map(binding=>({binding,resource:resources[binding]}))});
-    return {canvas,index,context,camera,parts,visible:false,cast:bind(caster,[0,1,4]),finish:bind(solid,[0,1,2,3,4,5,6]),penumbra:bind(shade,[0,4,5,6])};
+    const view={canvas,index,context,camera,parts,visible:false,cast:bind(caster,[0,1,4]),finish:bind(solid,[0,1,2,3,4,5,6]),penumbra:bind(shade,[0,4,5,6])};
+    byCanvas.set(canvas,view);
+    return view;
   });
   const io=new IntersectionObserver(entries=>{
     for(const e of entries){
-      const view=observed.find(a=>a.canvas===e.target);
+      const view=byCanvas.get(e.target);
       view.visible=e.isIntersecting;
       if(!view.visible)release(view);
     }
@@ -120,18 +174,28 @@ export async function installOceanStudies(device,format,worldUniform,module,refr
   },{rootMargin:'80px 0px'});
   const ro=new ResizeObserver(()=>refresh());
   for(const view of observed){io.observe(view.canvas);ro.observe(view.canvas)}
+  const fullCount=fullIndices.length, boxCount=boxIndices.length, flatCount=flatIndices.length;
+  function drawBatches(pass,pipeline,group,shadow,nFull,nBox,nFlat,nLetter){
+    pass.setPipeline(pipeline);pass.setBindGroup(0,group);
+    if(nFull){pass.setIndexBuffer(gridFull,'uint16');pass.drawIndexed(fullCount,nFull)}
+    const boxN=nBox+(shadow?0:nFlat);
+    if(boxN){pass.setIndexBuffer(gridBox,'uint16');pass.drawIndexed(boxCount,boxN,0,0,nFull)}
+    if(!shadow&&nLetter){pass.setIndexBuffer(gridFlat,'uint16');pass.drawIndexed(flatCount,nLetter,0,0,nFull+nBox+nFlat)}
+  }
   function render(encoder,params){
-    const visible=[];
+    const vw=innerWidth,vh=innerHeight,invW=1/vw,invH=1/vh;
+    visible.length=0;
     for(const v of observed){
-      if(v.visible){
-        const r=v.canvas.getBoundingClientRect();
-        if(r.width>0&&r.height>0)visible.push([v,r]);
-      }
+      if(!v.visible)continue;
+      const r=v.canvas.getBoundingClientRect();
+      if(r.width<=0||r.height<=0||r.right<=0||r.bottom<=0||r.left>=vw||r.top>=vh)continue;
+      v.rx=r.x;v.ry=r.y;v.rw=r.width;v.rh=r.height;
+      visible.push(v);
     }
-    for(const [v,rect] of visible){
-      const {canvas,index}=v;
-      const scale=Math.min(2,Math.max(1.5,devicePixelRatio),Math.sqrt(1200000/(rect.width*rect.height)));
-      const w=Math.max(1,Math.round(rect.width*scale)),h=Math.max(1,Math.round(rect.height*scale));
+    for(const v of visible){
+      const {canvas,index}=v, rectW=v.rw, rectH=v.rh;
+      const scale=Math.min(2,Math.max(1.5,devicePixelRatio),Math.sqrt(1200000/(rectW*rectH)));
+      const w=Math.max(1,Math.round(rectW*scale)),h=Math.max(1,Math.round(rectH*scale));
       if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
       const aspect=w/h;
       const width=index===6?Math.max(12,3.94*aspect):12.42;
@@ -140,39 +204,40 @@ export async function installOceanStudies(device,format,worldUniform,module,refr
       if(index===6)walkthrough(scene,width,height,params);
       else scene.pose(0,0,0,1,0,params.x*.14,.115+params.y*.12,()=>studies[index](scene,params.time));
       if(scene.count<1||scene.count>maxParts)throw Error('Workflow mesh count out of bounds');
-      device.queue.writeBuffer(v.camera,0,new Float32Array([width,height,params.time,.027,rect.x/innerWidth,rect.y/innerHeight,rect.width/innerWidth,rect.height/innerHeight,1/w,1/h,0,0]));
-      device.queue.writeBuffer(v.parts,0,data,0,scene.count*stride);
-      const draw=(pass,pipeline,group)=>{
-        pass.setPipeline(pipeline);pass.setBindGroup(0,group);
-        pass.setIndexBuffer(grid,'uint16');
-        pass.drawIndexed(indices.length,scene.count);
-      };
+      packParts(data,sorted,scene.count,counts);
+      const nFull=counts[0],nBox=counts[1],nFlat=counts[2],nLetter=counts[3];
+      cameraData[0]=width;cameraData[1]=height;cameraData[2]=params.time;cameraData[3]=.027;
+      cameraData[4]=v.rx*invW;cameraData[5]=v.ry*invH;cameraData[6]=rectW*invW;cameraData[7]=rectH*invH;
+      cameraData[8]=1/w;cameraData[9]=1/h;cameraData[10]=0;cameraData[11]=0;
+      device.queue.writeBuffer(v.camera,0,cameraData);
+      device.queue.writeBuffer(v.parts,0,sorted,0,scene.count*stride);
       const shadow=encoder.beginRenderPass({colorAttachments:[],depthStencilAttachment:{view:map,depthLoadOp:'clear',depthClearValue:1,depthStoreOp:'store'}});
-      draw(shadow,caster,v.cast);
+      drawBatches(shadow,caster,v.cast,true,nFull,nBox,nFlat,nLetter);
       shadow.end();
       const target=use(v,w,h);
-      const pass=encoder.beginRenderPass({colorAttachments:[{view:target.c,resolveTarget:v.context.getCurrentTexture().createView(),loadOp:'clear',clearValue:[0,0,0,0],storeOp:'discard'}],depthStencilAttachment:{view:target.d,depthLoadOp:'clear',depthClearValue:1,depthStoreOp:'discard'}});
+      const pass=encoder.beginRenderPass({colorAttachments:[{view:target.colorView,resolveTarget:v.context.getCurrentTexture().createView(),loadOp:'clear',clearValue:[0,0,0,0],storeOp:'discard'}],depthStencilAttachment:{view:target.depthView,depthLoadOp:'clear',depthClearValue:1,depthStoreOp:'discard'}});
       pass.setPipeline(shade);pass.setBindGroup(0,v.penumbra);pass.draw(3);
-      draw(pass,solid,v.finish);pass.end();
-      if(!canvas.dataset.renderer)canvas.dataset.renderer='webgpu';
+      drawBatches(pass,solid,v.finish,false,nFull,nBox,nFlat,nLetter);
+      pass.end();
+      if(!v.drawn){v.drawn=true;canvas.dataset.renderer='webgpu'}
     }
   }
   return {render,close(){
     io.disconnect();ro.disconnect();
     for(const view of observed){release(view);view.context.unconfigure();view.camera.destroy();view.parts.destroy();delete view.canvas.dataset.renderer}
-    atlas.destroy();grid.destroy();lightTexture.destroy();
+    atlas.destroy();gridFull.destroy();gridBox.destroy();gridFlat.destroy();lightTexture.destroy();
   }};
 }
 
 const identity=[1,0,0,0,1,0,0,0,1,0,0,0]
 class Assembly {
-  constructor(data){this.data=data}
-  reset(){this.count=0;this.basis=identity}
+  constructor(data){this.data=data;this.stack=[]}
+  reset(){this.count=0;this.depth=0;this.basis=identity}
   // Each pose inherits the previous assembly's three axes and origin.
-  pose(x,y,z,scale,roll,yaw,pitch,draw){
+  transform(x,y,z,scale,roll,yaw,pitch){
     const b=this.basis
     const a=cos(roll),d=sin(roll),c=cos(yaw),s=sin(yaw),u=cos(pitch),v=sin(pitch)
-    const m=[]
+    const m=this.stack[this.depth]||(this.stack[this.depth]=[])
     for(let i=0;i<3;i++){
       const h=b[i]*a+b[i+3]*d, k=-b[i]*d+b[i+3]*a, l=h*s+b[i+6]*c
       m[i]=scale*(h*c-b[i+6]*s)
@@ -180,9 +245,13 @@ class Assembly {
       m[i+6]=scale*(l*u-k*v)
       m[i+9]=b[i+9]+b[i]*x+b[i+3]*y+b[i+6]*z
     }
-    this.basis=m
+    this.basis=m;this.depth++
+    return b
+  }
+  pose(x,y,z,scale,roll,yaw,pitch,draw){
+    const b=this.transform(x,y,z,scale,roll,yaw,pitch)
     draw()
-    this.basis=b
+    this.depth--;this.basis=b
   }
   part(x,y,z,w,h,d,r,color,kind=0){
     const b=this.basis, data=this.data, at=this.count++*stride
@@ -203,9 +272,9 @@ class Assembly {
   ring(x,y,z,r,t,color){this.part(x,y,z,2*r,2*r,t,t,color,2)}
   coin(x,y,z,r,d,color){this.part(x,y,z,2*r,2*r,d,r,color,4)}
   line(x,y,X,Y,z,w,color,kind=0){
-    this.pose((x+X)/2,(y+Y)/2,z,1,Math.atan2(Y-y,X-x),0,0,()=>{
-      this.part(0,0,0,Math.hypot(X-x,Y-y)+w,w,w,w/2,color,kind)
-    })
+    const b=this.transform((x+X)/2,(y+Y)/2,z,1,Math.atan2(Y-y,X-x),0,0)
+    this.part(0,0,0,Math.hypot(X-x,Y-y)+w,w,w,w/2,color,kind)
+    this.depth--;this.basis=b
   }
   ink(x,y,z,text,h,color){
     this.part(x,y,z,Math.min(3.24,text.length*.49+.17)*h,h,.001,0,color,-1-labels.indexOf(text))
@@ -231,7 +300,7 @@ function terminal(m,color,code=false){
   m.part(0,-.75,-.14,.52,.55,.35,.08,color,4)
   m.part(0,.19,-.1,2.64,1.87,.56,.24,color,4)
   m.part(0,.19,.2,2.4,1.64,.12,.17,black)
-  for(let j=0;j<3;j++)m.ball(-.93+j*.17,.8,.27,.053,[coral,lime,cyan][j])
+  for(let j=0;j<3;j++)m.ball(-.93+j*.17,.8,.27,.053,lights[j])
   m.ink(0,.15,.28,code?'</>':'>_',.94,color)
   m.line(-.91,-.39,-.26,-.39,.27,.043,steel)
 }
@@ -346,7 +415,7 @@ const studies=[
     for(let i=0;i<4;i++){
       const x=(i-1.5)*2.56, lift=Math.max(0,1-Math.abs(step-i-.5)*2)
       m.pose(x,-.29+.49*lift,.19+lift*.43,1.08,.055*lift,0,-.14*lift,()=>{
-        ticket(m,i<step?lime:gold,`T${i+1}`,step>i+.5)
+        ticket(m,i<step?lime:gold,ticketNames[i],step>i+.5)
       })
     }
   },
@@ -401,13 +470,13 @@ const studies=[
   },
   function ownership(m,t){
     for(let i=0;i<3;i++){
-      const y=1.32*(1-i), color=[cyan,lime,coral][i], u=(t/4+i/3)%1
+      const y=1.32*(1-i), color=owners[i], u=(t/4+i/3)%1
       track(m,-4.65,4.65,y,color,smooth(u))
-      m.pose(-4.47,y,0,.73,0,.25,0,()=>ticket(m,color,['A','B','C'][i],false))
+      m.pose(-4.47,y,0,.73,0,.25,0,()=>ticket(m,color,ticketTags[i],false))
       m.pose(0,y,0,.9,0,.06*sin(t+i),0,()=>{
         m.part(0,0,0,4.21,1.22,.24,.21,navy)
         m.pose(-1.56,0,.15,.65,0,0,0,()=>branch(m,color))
-        m.ink(.36,.015,.14,['fix/login','feat/ledger','docs/api'][i],.83,white)
+        m.ink(.36,.015,.14,branchNames[i],.83,white)
       })
       m.pose(4.45,y,.1,.95+.13*sin(u*PI),0,-.22,0,()=>owner(m,color))
     }
