@@ -19,7 +19,7 @@ Click, tap or scroll to enter. The manta breaks into 3,664 points that form the 
 
 - `native/` contains shared Blood layout, project, interaction, Sonar and workflow logic. `art/` holds type, the portrait, other project screenshots and the QR share card.
 - `lettering/` samples the Dela outlines with Blood’s own rasterizer and compresses the samples at build time. `src/signature.blood` animates the resulting points.
-- `src/surface.blood` implements Blood’s ABI 2 event and frame interface. `src/paint.blood` emits 80-byte instances, label runs, controls and accessible names. `src/density.blood` keeps hit testing in logical coordinates while reducing the drawing buffer on dense phones.
+- `src/surface.blood` implements Blood’s ABI 2 event and frame interface. `src/paint.blood` emits 80-byte instances, label runs, controls and accessible names.
 - The six files in `host/` come from [anomalyco/blood v0.0.19](https://github.com/anomalyco/blood/tree/v0.0.19/pkg/ui/web/js). `host.sha256` checks those originals. The build applies `renderer/host.patch` to the staged host for WebGL2 selection and input pacing. `runtime.sha256` pins all seven distributed modules. Refresh it after reviewing intentional changes with `(cd web/dist && sha256sum host/*.js) > web/runtime.sha256`.
 - The manta flies over the original Caldera contours. WebGL2 calculates the relief in `renderer/basin.frag`. WebGPU and Canvas 2D reuse the procedural Blood rasterizer in `native/caldera.blood` at each viewport size.
 - `src/waves.blood` advances a 128×32 damped height field in fixed 1/120-second steps. On WebGL2, `renderer/basin.frag` uses its slopes and curvature to refract the procedural water surface. Swells, taps, dragging and holds drive the field. Its update rate is independent of the display refresh rate.
@@ -28,4 +28,4 @@ Click, tap or scroll to enter. The manta breaks into 3,664 points that form the 
 
 ## Phones
 
-On high-density devices 356–560 CSS pixels wide, the host receives a half-sized surface expanded by the compositor. This reduces the canvas pixel count by 75% at the same display density. Vertical drags follow the finger, with velocity-based settling. The interactive view handles its own gestures. The text edition uses native document scrolling. The browser and hardware decide the display cadence.
+Vertical drags follow the finger, with velocity-based settling. The interactive view handles its own gestures. The text edition uses native document scrolling. The browser and hardware decide the display cadence.

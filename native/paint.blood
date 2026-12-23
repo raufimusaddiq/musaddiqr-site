@@ -98,6 +98,13 @@ priv fn inside(b:Box,rad:f64,x:f64,y:f64) -> bool {
     dx*dx+dy*dy<=rad*rad
 }
 
+// The browser's WebGL renderer has its own models. The software renderer
+// builds them from flat shapes.
+priv fn props(mut c:Canvas,scene:u64) {}
+priv fn solid(mut c:Canvas,s:State,model:u64,x:f64,y:f64,a:f64,rgb:u32,active:bool) -> bool {false}
+priv fn slab(mut c:Canvas,b:Box,radius:f64,rgb:u32) -> bool {false}
+priv fn cable(mut c:Canvas,s:State,x:f64,x2:f64,y:f64,size:f64,rgb:u32) -> bool {false}
+
 priv fn fill(mut c:Canvas,b:Box,radius:f64,rgb:u32,alpha:f64) {
     let pos=bounds(c.tx,b)
     let r=intersect(pos,c.tx.clip)

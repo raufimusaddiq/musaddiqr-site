@@ -67,6 +67,7 @@ priv struct Canvas {
     opening:bool = true
     modal:bool = false
     sonar:bool = false
+    prop:u64 = 0
 }
 
 priv fn mark_symbol(c:u8) -> u64 {
@@ -159,6 +160,45 @@ priv fn fill(mut c:Canvas,b:Box,radius:f64,rgb:u32,alpha:f64) {
     c.shapes.push(Quad{rect:rect(r),clip:rect(clip),radii:round*0x0001000100010001,fill:ink})
 }
 
+// Each scene numbers its models from its own base, so the renderer can tell
+// them apart from frame to frame.
+priv fn props(mut c:Canvas,scene:u64) {c.prop=scene*64}
+
+// WebGL ray marches the objects about agents. Elsewhere the caller builds
+// them from flat shapes. The quad leaves room for the shadow.
+priv fn solid(mut c:Canvas,s:State,model:u64,x:f64,y:f64,a:f64,rgb:u32,active:bool) -> bool {
+    if c.backend!=2 {return false}
+    let r=a*0.75
+    solid_quad(mut c,24,model,box(x-r,y-r,2.0*r,2.0*r),pair(if s.reduced {0.0} else {s.time},if active {1.0} else {0.0}),pair(0.0,0.0),rgb)
+    true
+}
+
+priv fn slab(mut c:Canvas,b:Box,radius:f64,rgb:u32) -> bool {
+    if c.backend!=2 {return false}
+    let k=std.f64.abs(c.tx.xx)
+    let m=b.h*0.45+4.0
+    solid_quad(mut c,24,20,box(b.x-m,b.y-m,b.w+2.0*m,b.h+2.0*m),pair(radius*k,0.0),pair(b.w*k*0.5,b.h*k*0.5),rgb)
+    true
+}
+
+priv fn cable(mut c:Canvas,s:State,x:f64,x2:f64,y:f64,size:f64,rgb:u32) -> bool {
+    if c.backend!=2 {return false}
+    let k=std.f64.abs(c.tx.xx)
+    let m=size*1.6
+    solid_quad(mut c,25,0,box(x,y-m,x2-x,m*2.0),pair(if s.reduced {0.0} else {s.time},0.0),pair((x2-x)*k*0.5,size*k*0.5),rgb)
+    true
+}
+
+priv fn solid_quad(mut c:Canvas,kind:u32,model:u64,b:Box,info:u64,size:u64,rgb:u32) {
+    c.prop+=1
+    let r=bounds(c.tx,b)
+    let clip=c.tx.clip
+    let visible=intersect(clip,r)
+    if visible.w<=0.0 || visible.h<=0.0 {return}
+    let ink=color(c,rgb,1.0)
+    c.shapes.push(Quad{kind,rect:rect(r),clip:rect(clip),fill:ink,extra:info,end:size,shadow:model|(c.prop<<32)})
+}
+
 priv fn dot(mut c:Canvas,x:f64,y:f64,r:f64,rgb:u32,alpha:f64) {
     fill(mut c,box(x-r,y-r,r*2.0,r*2.0),r,rgb,alpha)
 }
@@ -223,21 +263,6 @@ priv fn gal_shot(mut c:Canvas, id: u64, b: Box, alpha: f64, radius: f64) {
 
 priv fn crop_image(mut c:Canvas,id:u64,b:Box,opacity:f64) {
     // Project thumbnails use the existing project selection control.
-}
-
-priv fn measure(c:Canvas,s:str,size:f64,face:u64) -> f64 {
-    let w:f64=0.0
-    for ch in s.chars() {
-        let adv:f64=match ch {
-            32=>0.30
-            105|108|106|73|46|44|58|39|33|8217=>0.29
-            114|116|102|40|41=>0.41
-            109|119|77|87|64=>0.88
-            _=>if ch>=65 && ch<=90 {0.70} else {0.57}
-        }
-        w+=adv
-    }
-    size*w*(if face==DISPLAY {1.16} else if face==BOLD {1.055} else {1.0})
 }
 
 priv fn text(mut c:Canvas,s:str,x:f64,y:f64,size:f64,face:u64,rgb:u32,alpha:f64,align:u64) {

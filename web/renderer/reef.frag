@@ -6,6 +6,7 @@ uniform vec2 uSize;
 uniform float uScale;
 uniform vec4 uScene;  // phase, departure, yaw, tilt
 uniform float uDepth;
+uniform sampler2D uAtlas;
 const float tau=6.2831853;
 in vec2 vUV;
 in vec3 vCoord;
@@ -206,6 +207,26 @@ void main() {
     frag=inkAt(max(core,.21*exp(-.32*u*u)));return;
   }
   if(vClip.z>0. && (any(lessThan(pos,vClip.xy))||any(greaterThanEqual(pos,vClip.xy+vClip.zw)))) discard;
+  if(k==25u){
+    // A braided cable, lit as a cylinder. A pulse runs along it.
+    vec2 ext=uintBitsToFloat(vSecond);
+    vec2 at=pos-vRect.xy-vRect.zw*.5;
+    float r=ext.y,v=clamp(-at.y/r,-1.,1.),body=cover(abs(at.y)-r);
+    float around=asin(v),q=at.x/r;
+    float braid=sin(q*1.3+around*3.)*sin(q*1.3-around*3.)*smoothstep(3.,8.,r*uScale);
+    float key=max(0.,.83*v+.55*sqrt(1.-v*v)+.1*braid);
+    float run=fract(at.x/(2.*ext.x)*.8-vInfo.x*.45)*7.-1.;
+    vec3 col=vInk.rgb*(.10+.85*key)*(1.+.3*braid)+vec3(.5,.9,.9)*pow(key,18.)*.4;
+    col+=vInk.rgb*exp(-2.*run*run)*.8*sqrt(1.-v*v);
+    float s=(at.y/r-1.7)*.62;
+    float a=body+.5*exp(-s*s)*(1.-body);
+    float ends=cover(abs(at.x)-ext.x);
+    frag=vec4(srgb(col,1.).rgb*body,a)*ends;
+    return;
+  }  if(k==24u){
+    frag=texture(uAtlas,vInfo+clamp(vUV,0.,1.)*uintBitsToFloat(vSecond));
+    return;
+  }
   float radius=unpackHalf2x16(vRadii.x).x;
   float d;
   if(k==8u) {

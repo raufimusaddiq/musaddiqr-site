@@ -7,7 +7,6 @@ priv struct Browser {
     c:Canvas
     s:State
     hits:Vec<Hit>
-    half_size:bool = false
     focus:u64 = 0
     now:u64 = 0
     reveal:f64 = 1.0
@@ -29,19 +28,11 @@ priv struct Browser {
     rest:bool = false
 }
 
-// CSS halves the host viewport on high-density portrait phones. Those
-// host widths are disjoint from the interactive site's 356px minimum.
-priv fn half_surface(w:f64,h:f64) -> bool {
-    w>=178.0 && w<=280.0 && h>=270.0
-}
-
 @export("open_surface")
 pub fn open_surface(w:f32,h:f32,reduced:bool) -> u64 {
     if !(w>0.0f32 && h>0.0f32) {return 0}
-    let half_size=half_surface(w.to_f64(),h.to_f64())
-    let k:f64=if half_size {2.0} else {1.0}
-    let s=State{w:w.to_f64()*k,h:h.to_f64()*k,reduced}
-    std.hot.box_new(Browser{c:canvas(),s,half_size,hits:Vec.with_capacity<Hit>(48)})
+    let s=State{w:w.to_f64(),h:h.to_f64(),reduced}
+    std.hot.box_new(Browser{c:canvas(),s,hits:Vec.with_capacity<Hit>(48)})
 }
 
 @export("close_surface")
@@ -121,10 +112,15 @@ priv fn trigger(mut app:Browser,id:u64) {
     app.s.quit=false
 }
 
+// Pixels from the page in view to the next.
+priv fn pitch(mut app:Browser) -> f64 {
+    app.s.h*page_step(mut app.c,app.s,std.f64.floor(app.s.scroll).to_u64())
+}
+
 priv fn scroll(mut app:Browser,dy:f64) {
     if app.s.modal>0 || app.s.sonar || dy==0.0 {return}
     if app.s.opening {action(mut app.s,1);return}
-    if app.s.leave>=0.48 {scroll_by(mut app.s,dy/app.s.h)}
+    if app.s.leave>=0.48 {scroll_by(mut app.s,dy/pitch(mut app))}
 }
 
 priv fn at_point(app:Browser,x:f64,y:f64) -> u64 {
@@ -133,8 +129,7 @@ priv fn at_point(app:Browser,x:f64,y:f64) -> u64 {
     for item in app.c.controls {
         if item.id==512 || item.id==275 {
             let r=item.area
-            let k:f64=if app.half_size {0.5} else {1.0}
-            if x*k>=r.x.to_f64() && y*k>=r.y.to_f64() && x*k<(r.x+r.w).to_f64() && y*k<(r.y+r.h).to_f64() {return item.id}
+            if x>=r.x.to_f64() && y>=r.y.to_f64() && x<(r.x+r.w).to_f64() && y<(r.y+r.h).to_f64() {return item.id}
         }
     }
     0
@@ -156,7 +151,7 @@ priv fn drag_scroll(mut app:Browser,dy:f64) {
     if app.s.modal>0 || app.s.sonar || dy==0.0 {return}
     if app.s.opening {action(mut app.s,1);return}
     if app.s.leave>=0.48 {
-        scroll_by(mut app.s,dy/app.s.h)
+        scroll_by(mut app.s,dy/pitch(mut app))
         app.s.scroll=app.s.target
     }
 }
@@ -216,8 +211,7 @@ priv fn settle_drag(mut app:Browser,x:f64,y:f64) {
 }
 
 priv fn route(mut app:Browser,kind:u32,mods:u32,a:i32,b:i32) {
-    if kind==2 {app.half_size=half_surface(a.to_f64()/16.0,b.to_f64()/16.0)}
-    let units:f64=if app.half_size {8.0} else {16.0}
+    let units:f64=16.0
     let x=a.to_f64()/units
     let y=b.to_f64()/units
     match kind {
@@ -328,7 +322,7 @@ priv fn route(mut app:Browser,kind:u32,mods:u32,a:i32,b:i32) {
                         let age=if app.now>=app.last_ns {(app.now-app.last_ns).to_f64()/1000000000.0} else {0.0}
                         let v=if age<=0.15 {app.vel} else {0.0}
                         if std.f64.abs(v)>=250.0 && app.drag_max>=std.f64.max(16.0,app.s.h*0.02) && !in_projects(app.drag_from) && !in_projects(app.s.target) {
-                            app.glide=std.f64.max(-6.0,std.f64.min(6.0,v/app.s.h))
+                            app.glide=std.f64.max(-6.0,std.f64.min(6.0,v/pitch(mut app)))
                         }
                     }
                 }
@@ -417,7 +411,6 @@ pub fn step_surface(handle:u64,now:u64,kind:u32,mods:u32,a:i32,b:i32,mut header:
     header[30]=std.f64.max(app.s.pull,app.s.wake).to_f32().to_bits()
     header[31]=if app.s.opening {3} else if app.s.sonar {1} else if app.s.modal!=0 {2} else {0}
     render(mut app)
-    if app.half_size {scale_planes(mut app.c)}
     if app.s.modal!=0 {header[1]=if loop_open(app.s) && !app.s.reduced && !app.s.paused {68} else {64}}
     if app.focus!=0 {
         for ctl in app.c.controls {
@@ -427,14 +420,6 @@ pub fn step_surface(handle:u64,now:u64,kind:u32,mods:u32,a:i32,b:i32,mut header:
     }
     let traveling=std.f64.abs(app.s.scroll-app.s.target)>0.00005
     if app.s.modal==0 && ((!app.s.paused && !app.s.reduced) || traveling) {header[1]=4}
-    // A move already paints synchronously in the host. Don't queue a second
-    // paint for the same touch frame. Resume ambient motion on a quiet finger.
-    if kind==3 && app.down && app.axis==1 && app.moved && header[1]==4 && now<std.u64.MAX-80000000 {
-        let wake=now+80000000
-        header[1]=8
-        header[16]=(wake&0xffffffff).to_u32()
-        header[17]=(wake>>32).to_u32()
-    }
     header[2]=app.c.shapes.len().to_u32()
     header[5]=app.c.runs.len().to_u32()
     header[10]=app.c.words.len().to_u32()

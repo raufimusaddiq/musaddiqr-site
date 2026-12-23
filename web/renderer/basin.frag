@@ -8,13 +8,24 @@ uniform vec4 uScene;
 uniform float uScroll;
 uniform float uMode;
 uniform float uTravel;
+uniform float uScale;
+uniform float uGrain;
 uniform float uRise;
 uniform vec3 uBeam;
 uniform sampler2D uWater;
+uniform sampler2D uRelief;
+uniform sampler2D uRock;
 out vec4 frag;
 
 const float tau=6.283185307;
 float sat(float x){return clamp(x,0.,1.);}
+// How much of a pixel a height d covers. Derivatives are unreliable next to
+// a skipped layer, so the width stays between half a pixel and four.
+float edge(float d,float slope){
+  float px=1./uBuffer.y;
+  float w=clamp(slope,px,8.*px)*.6;
+  return smoothstep(-w,w,d);
+}
 float pulse(float x){return exp(-x*x);}
 float hash(vec2 p) {
   vec3 p3=fract(p.xyx*vec3(.1031,.1030,.0973));
@@ -82,11 +93,22 @@ vec3 caldera(vec2 uv,float clock,float grain) {
   float width=.061+.075*key;
   float bevel=1.-smoothstep(0.,.018+aa,abs(s-width));
   vec3 cliff=mix(vec3(.004,.038,.047),edge,.035+.72*halo);
-  float textureGrain=hash(floor(gl_FragCoord.xy*.54))-.5;
+  float textureGrain=hash(floor(uv*uSize*uScale*.54))-.5;
   vec3 land=stone*(.58+.4*key+textureGrain*.105)*(1.-.86*exp(-(1.-s)*4.4));
   vec3 lit=mix(cliff*(.55+.35*s/width),land,smoothstep(width-aa,width+aa,s));
   lit+=mix(edge,vec3(.82,1.,.95),.32)*bevel*(.16+.43*halo);
   lit+=gold*vein*(bevel*(.64+.29*key)+exp(-abs(s-width)*11.)*.27);
+  // The foot of each cliff is where s wraps. Cover that step like an edge:
+  // half of the pixel belongs to the shelf below, half to the next lip.
+  float lipAA=clamp(length(g),.003,.16);
+  float up=smoothstep(1.-lipAA,1.,s), down=1.-smoothstep(0.,lipAA,s);
+  if(up>0.) {
+    float nextVein=pulse((depth+.125-.93+.037*cos(t))*11.);
+    vec3 nextEdge=mix(vec3(.112,.69,.665),gold,sat(nextVein*1.31));
+    vec3 foot=mix(vec3(.004,.038,.047),nextEdge,.035+.72*halo)*.55+gold*nextVein*exp(-width*11.)*.27;
+    lit=mix(lit,foot,.5*up);
+  }
+  lit=mix(lit,stone*(.58+.4*key)*.14,.5*down);
   float portrait=1.-smoothstep(.65,1.2,aspect);
   vec2 threshold=mix(vec2(1.1,1.),vec2(.69,1.28),portrait);
   float windowLight=mix(.09,1.,smoothstep(.39,.91,length(screen*threshold)));
@@ -121,6 +143,8 @@ vec3 deepWater(vec2 uv,float t,float grain){
   // Three ridges, nearest first. Stop at the first one that covers the pixel.
   // Tall screens see a narrower stretch of rock instead of a squeezed one.
   float lens=clamp(aspect,.42,1.);
+  vec3 solid=vec3(0.);
+  float open=1.;
   if(uv.y>.40){
     for(int i=0;i<3;i++){
       float j=2.-float(i),z=.34*j;
@@ -128,21 +152,24 @@ vec3 deepWater(vec2 uv,float t,float grain){
       float wall=smoothstep(.10,.55,abs(uv.x-.5+.06*sin(travel*.78+j*1.57)));
       float ridge=.93+.075*j-wall*(.33-.06*z);
       if(uv.y<ridge-.20)continue;
-      // Mostly one-dimensional noise keeps the faces steep and the tops
-      // broken, so the silhouettes read as rock instead of cloud.
-      vec2 face=vec2((x-.5)*lens+.5,uv.y);
-      float shape=fb(vec2(face.x*(5.2+.7*j),8.87*j+.98));
-      float crag=abs(n2(vec2(face.x*27.,uv.y*2.6+j*7.))-.5)+.5*abs(n2(vec2(face.x*71.,uv.y*6.+j*3.))-.5);
-      float d=uv.y+gaze.y*(.016+.09*z)-ridge+.36*(shape-.47)-.15*(crag-.19)+.018*(n2(face*vec2(210.,64.)+j)-.5);
-      if(d>0.){
-        float rock=.55*n2(vec2(face.x*58.+j*31.,uv.y*13.))+.45*n2(vec2(face.x*150.,uv.y*52.+j*9.));
+      // See ridges.frag for the rock itself.
+      int layer=2-i;
+      vec2 face=vec2(((x-.5)*lens+.7)/3.,(uv.y-.4)/.6);
+      float d=uv.y+gaze.y*(.016+.09*z)-ridge+(textureLod(uRelief,face,0.)[layer]-.5)/1.6;
+      float near=edge(d,fwidth(d));
+      if(near>0.){
+        d=max(d,0.);
+        float rock=textureLod(uRock,face,0.)[layer];
         vec3 body=mix(vec3(.010,.115,.180),vec3(.003,.020,.042),pow(z,.6))*(.62+.5*rock)*(.55+.6*pool);
         float rim=(.05+.26*pool)*exp(-d*38.)*(.4+rock);
-        col=body+mix(vec3(.01,.17,.26),uBeam,.55)*(rim+.075*(.4+rock)*exp(-d*3.2)*(.35+.65*pool));
-        break;
+        body+=mix(vec3(.01,.17,.26),uBeam,.55)*(rim+.075*(.4+rock)*exp(-d*3.2)*(.35+.65*pool));
+        solid+=body*near*open;
+        open*=1.-near;
+        if(open<.004)break;
       }
     }
   }
+  col=col*open+solid;
   // Keep a calm band behind the copy; the surface and the floor stay lit.
   float calm=smoothstep(.08,.34,uv.y)*(1.-smoothstep(.62,.96,uv.y));
   col*=1.-.42*calm;
@@ -205,18 +232,20 @@ vec3 ocean(vec2 uv,float t,float grain){
     for(int i=0;i<4;i++){
       float j=float(i),z=.25*j;
       float x=uv.x+gaze.x*(.025+.105*z)+.035*sin(.74*travel+j);
-      float edge=smoothstep(.06,.53,abs(x-.5));
-      float ridge=.74+.101*j-edge*(.41+.08*z)-depth*.12;
+      float side=smoothstep(.06,.53,abs(x-.5));
+      float ridge=.74+.101*j-side*(.41+.08*z)-depth*.12;
       if(uv.y<ridge-.17) continue;
       vec2 p=vec2(x*(6.+.8*j),7.8*j+.88);
       float height=ridge-.29*(fb(p)-.49)-.081*(n2(17.*p)-.46);
       float d=uv.y+gaze.y*(.016+.105*z)-height+.036*(n2(uv*vec2(163,72)+j)-.5);
-      if(d>0.){
+      float near=edge(d,fwidth(d));
+      if(near>0.){
+        d=max(d,0.);
         float rock=fb(uv*vec2(36,24)+j*31.);
         vec3 stone=mix(vec3(.004,.025,.052),vec3(.008,.26,.39),(.10+.64*exp(-10.*d))*(1.-.78*z));
         vec3 waterLight=vec3(.011,.23,.34)*(.13+.45*pool)*exp(-2.8*y);
         float fog=(.27+.43*pool)*(1.-z*.91);
-        col=mix(stone*(.53+.87*rock)*(.58+.73*pool),waterLight+.56*col,fog);
+        col=mix(col,mix(stone*(.53+.87*rock)*(.58+.73*pool),waterLight+.56*col,fog),near);
       }
     }
   }
@@ -246,6 +275,7 @@ void main(){
   vec2 uv=vec2(gl_FragCoord.x/uBuffer.x,1.-gl_FragCoord.y/uBuffer.y);
   float time=uScene.x*tau;
   float grain=fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))-.5;
+  grain*=uGrain;
   float dive=smoothstep(0.,.94,uScene.y);
   vec3 col=vec3(0.);
   if(dive<1.)col=caldera(uv,time,grain);

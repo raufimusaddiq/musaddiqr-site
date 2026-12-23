@@ -27,7 +27,34 @@ priv fn pill(mut c:Canvas,s:State,mut hits:Vec<Hit>,id:u64,label:str,b:Box,rgb:u
     hits.push(Hit {area:b,action:id})
 }
 
-priv fn paragraph(mut c:Canvas,copy:str,x:f64,y:f64,w:f64,size:f64,rgb:u32,align:u64) -> f64 {
+priv fn line_count(c:Canvas,copy:str,w:f64,size:f64) -> u64 {
+    let n:u64=1
+    let offset:u64=0
+    let start:u64=0
+    let end:u64=0
+    while offset<copy.len() {
+        let stop=copy.find_from(" ",offset) ?? copy.len()
+        if end>start && measure(c,copy[start..stop],size,BODY)>w {
+            n+=1
+            start=offset
+        }
+        end=stop
+        offset=stop+1
+    }
+    n
+}
+
+priv fn paragraph(mut c:Canvas,copy:str,x:f64,y:f64,full:f64,size:f64,rgb:u32,align:u64) -> f64 {
+    // Even out the lines, so that none ends the paragraph with a lone word.
+    let w=full
+    let lines=line_count(c,copy,full,size)
+    if lines>1 {
+        for k in 1..=4 {
+            let narrow=full*(1.0-0.055*k.to_f64())
+            if line_count(c,copy,narrow,size)>lines {break}
+            w=narrow
+        }
+    }
     let cursor=y
     let offset: u64=0
     let start: u64=0
@@ -225,9 +252,11 @@ priv fn draw(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
     if s.leave<0.45 { return }
     let first=std.f64.floor(s.scroll).to_u64()
     let last=last_page(s).to_u64()
-    for n in first..=first+1 {
+    // Shorter sections can share the screen with both of their neighbors.
+    let from=if first>8 {first-1} else {first}
+    for n in from..=first+2 {
         if n>last { break }
-        let dy=(n.to_f64()-s.scroll)*s.h
+        let dy=page_offset(mut c,s,n)*s.h
         if std.f64.abs(dy)>=s.h { continue }
         let count=hits.len()
         save(mut c)

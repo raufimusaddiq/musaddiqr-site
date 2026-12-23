@@ -328,7 +328,7 @@ priv fn project_page(mut c:Canvas, s: State, mut hits: Vec<Hit>, index: u64) {
         let text_w = std.f64.min(cw, 620.0)
         let text_x = (w - text_w) * 0.5
         let title_line = title_size * 1.04
-        let copy_first = title_line + body_size * 1.55 + body_size * 0.82
+        let copy_first = title_line + body_size * 1.5
         let copy_adv = gal_para_h(mut c, copy, text_w, body_size)
         let links_base_rel = copy_first + copy_adv + body_size * 0.95
         let tail = if index == 1u64 { body_size * 0.9 + 46.0 } else { body_size * 0.35 }

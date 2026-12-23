@@ -128,3 +128,17 @@
 +          abi, handX, handY, strength, mode, caldera,
 +          water: viewBytes(planes.water, waterBytes),
 +          colony: branchCount ? colony : null,
+--- a/host/render.js
++++ b/host/render.js
+@@ -9,4 +9,4 @@
+-  [FACE.regular]: '400 {s}px system-ui,sans-serif',
+-  [FACE.medium]: '500 {s}px system-ui,sans-serif',
+-  [FACE.semibold]: '600 {s}px system-ui,sans-serif',
+-  [FACE.bold]: '700 {s}px system-ui,sans-serif',
++  [FACE.regular]: '400 {s}px "Space Grotesk",system-ui,sans-serif',
++  [FACE.medium]: '500 {s}px "Space Grotesk",system-ui,sans-serif',
++  [FACE.semibold]: '600 {s}px "Space Grotesk",system-ui,sans-serif',
++  [FACE.bold]: '700 {s}px "Space Grotesk",system-ui,sans-serif',
+@@ -14 +14 @@
+-  [FACE.light]: '300 {s}px system-ui,sans-serif',
++  [FACE.light]: '300 {s}px "Space Grotesk",system-ui,sans-serif',

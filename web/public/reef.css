@@ -1,7 +1,9 @@
+@font-face { font-family: "Space Grotesk"; src: url(art/grotesk.woff2) format("woff2"); font-weight: 300 500; font-display: swap }
+@font-face { font-family: "Space Grotesk"; src: url(art/grotesk-bold.woff2) format("woff2"); font-weight: 600 700; font-display: swap }
 @font-face { font-family: Dela; src: url(art/dela.woff2) format("woff2"); font-display: swap }
 :root { color-scheme: dark }
 * { box-sizing: border-box }
-body { margin: 0; overflow: hidden; background: #031925; color: #edfff8; font: 16px system-ui,sans-serif }
+body { margin: 0; overflow: hidden; background: #031925; color: #edfff8; font: 16px "Space Grotesk",system-ui,sans-serif }
 #surface {
   width: 100%; height: 100vh; height: 100dvh; overflow: hidden; isolation: isolate;
   touch-action: none; user-select: none; -webkit-user-select: none;
@@ -150,7 +152,7 @@ body > details { display: none }
 .skip {
   position: fixed; top: 8px; left: 8px; z-index: 30;
   padding: 10px 14px; border-radius: 8px; background: #06202c;
-  color: #edfff8; font: 600 16px/1.2 system-ui,sans-serif;
+  color: #edfff8; font: 600 16px/1.2 "Space Grotesk",system-ui,sans-serif;
   transform: translateY(-200%);
 }
 .skip:focus, .skip:focus-visible { transform: none; outline: 2px solid #80efd0; outline-offset: 2px }
@@ -159,7 +161,7 @@ body > article.read {
   -webkit-overflow-scrolling: touch;
   padding: max(20px,env(safe-area-inset-top),6vh) clamp(18px,5vw,40px) max(56px,env(safe-area-inset-bottom));
   background: #031925;
-  color: #edfff8; font: 16px/1.6 system-ui,sans-serif;
+  color: #edfff8; font: 16px/1.6 "Space Grotesk",system-ui,sans-serif;
   visibility: hidden; opacity: 0;
   animation: read-fallback 0s 2s forwards;
 }
@@ -226,49 +228,6 @@ body:has(#error:not([hidden])) > #error { visibility: hidden }
 @media (max-width:355px), (max-height:539px) {
   body > #surface, body > nav, body > details { visibility: hidden }
   body > article.read { visibility: visible !important; opacity: 1 !important; animation: none !important }
-}
-
-/* The host scales both canvases by device pixel ratio. Scale the layout
-   back up with the compositor on dense phones. See density.blood. */
-@media (min-width:356px) and (max-width:560px) and (min-height:540px) and (min-resolution:2dppx) {
-  #surface {
-    width: 50vw;
-    height: 50vh;
-    height: 50dvh;
-    transform: scale(2);
-    transform-origin: left top;
-    --signature-size: min(6.8vw,7.5dvh);
-  }
-  #surface #signature h1 {
-    font-size: max(var(--signature-size),48.54cqh);
-  }
-  #surface :is(#access,#access-overlay) button[data-id="0000000000000200"]::before {
-    font-size: max(var(--signature-size),48.54cqh);
-  }
-  #surface:is(:not(:has(:is(#access,#access-overlay) button)),:has([aria-label="Dive into the reef"])) #signature {
-    inset: max(14px,2.6vh) 0 auto;
-  }
-  #surface:is(:not(:has(:is(#access,#access-overlay) button)),:has([aria-label="Dive into the reef"])) #signature h1 {
-    font-size: clamp(8.5px,.8vw,12px);
-  }
-  #surface :is(#access,#access-overlay) button[data-id^="00000000000001"]:not([data-id="0000000000000113"]) {
-    border-radius: 6px;
-  }
-  #surface:not(:has([aria-label="Back to reef"])) :is(#access,#access-overlay) button[data-id^="000000000000000"][data-id$="f"]::before,
-  #surface:not(:has([aria-label="Back to reef"])) :is(#access,#access-overlay) button[data-id^="000000000000001"]:is([data-id$="0"],[data-id$="1"],[data-id$="2"],[data-id$="3"])::before {
-    top: 2.5px;
-    left: 2.5px;
-    width: 16px;
-    height: 16px;
-    border-radius: 3px;
-  }
-  #surface :is(#access,#access-overlay) button[data-id]::before {
-    --thumb: 16px;
-  }
-  #surface :is(#access,#access-overlay) button:focus-visible {
-    outline-width: 1px;
-    outline-offset: 1px;
-  }
 }
 
 /* The host translates each screen in page space. Keep perspective on the

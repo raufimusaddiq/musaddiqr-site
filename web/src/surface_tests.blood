@@ -331,6 +331,36 @@ test "a long drag that skips the opening still stays on the hero" {
     assert app.glide==0.0
 }
 
+test "resizing a phone surface keeps touch points" {
+    let handle=open_surface(390.0f32,844.0f32,true)
+    let h:[u32;32]=[0u32;32]
+    assert step_surface(handle,1,2,0,6240,13504,mut h)==1
+    let app=std.hot.box_take<Browser>(handle)
+    assert app.s.w==390.0 && app.s.h==844.0
+    assert app.c.shapes[0].rect.w==390.0f32
+    std.hot.box_put(handle,move app)
+    assert step_surface(handle,2,4,0,3120,5504,mut h)==1
+    assert step_surface(handle,3,5,0,3120,5504,mut h)==1
+    let active=std.hot.box_take<Browser>(handle)
+    assert active.s.sonar
+    std.hot.box_put(handle,move active)
+    assert step_surface(handle,4,2,0,20480,12800,mut h)==1
+    let wide=std.hot.box_take<Browser>(handle)
+    assert wide.s.w==1280.0 && wide.s.h==800.0
+    assert wide.c.shapes[0].rect.w==1280.0f32
+}
+
+test "a vertical drag on a phone surface keeps continuous frames" {
+    let handle=open_surface(390.0f32,844.0f32,false)
+    let h:[u32;32]=[0u32;32]
+    assert step_surface(handle,1,0,0,0,0,mut h)==1
+    assert h[1]==4
+    assert step_surface(handle,2,4,0,3120,9600,mut h)==1
+    assert step_surface(handle,3,3,0,3120,6400,mut h)==1
+    assert h[1]==4 && h[16]==0 && h[17]==0
+    assert close_surface(handle)
+}
+
 test "compact touch release keeps the pointer and eases orientation neutral" {
     let handle=open_surface(390.0f32,844.0f32,false)
     let h:[u32;32]=[0u32;32]
@@ -451,13 +481,9 @@ test "each project colors the light and Contact rises back to the reef" {
     s.scroll=13.0
     assert reef_rise(s)==1.0
     assert reef_scroll(s)==0.0
-    // The light survives the half-size phone surface unchanged.
     let c=canvas()
     c.backend=2
     s.scroll=3.0
     ocean(mut c,s)
-    let lamp=c.shapes[0].radii
-    assert (lamp&0xffffffff)==0xff7529
-    scale_planes(mut c)
-    assert c.shapes[0].radii==lamp
+    assert (c.shapes[0].radii&0xffffffff)==0xff7529
 }

@@ -33,39 +33,75 @@ priv fn prevention(i:u64) -> str {
     }
 }
 
+@derive(Copy)
+priv struct Group {
+    y:f64
+    h:f64
+    size:f64
+    title:f64
+    lead:f64
+    gap:f64
+    visual:f64
+}
+
+priv fn agents_group(mut c:Canvas,s:State,index:u64) -> Group {
+    let small=compact(s)
+    let count:u64=if small {1} else {2}
+    let size=if small {if s.h<650.0 {16.0} else {std.f64.min(20.0,s.w*0.045)}} else {std.f64.min(21.0,std.f64.max(16.0,s.w*0.0135))}
+    let cw=if small {s.w*0.88} else {s.w*0.405}
+    let copy_h:f64=0.0
+    for j in 0..count {
+        let i=index*count+j
+        copy_h=std.f64.max(copy_h,gal_para_h(mut c,study_copy(i),cw,size)+gal_para_h(mut c,prevention(i),cw,size))
+    }
+    // The heading opens the section. Later groups give its room to the models.
+    let title=std.f64.min(if small {40.0} else {64.0},s.w*0.89/std.f64.max(1.0,measure(c,"Where agents go wrong,",1.0,DISPLAY)))
+    let lead=if index==0 {title*1.9} else {0.0}
+    let words=size*2.4+copy_h
+    let top=std.f64.max(20.0,s.h*0.055)
+    let room=s.h-top-std.f64.max(34.0,s.h*0.064)-30.0
+    let vw=if small {s.w*0.96} else {cw}
+    let spare=std.f64.max(0.0,room-lead-words-vw*0.42)
+    let gap=std.f64.min(if small {44.0} else {60.0},std.f64.max(14.0,spare*0.2))
+    let gaps=if index==0 {gap*2.0} else {gap}
+    let visual=std.f64.min(vw*0.42,std.f64.max(80.0,room-lead-words-gaps))
+    let h=lead+gaps+visual+words
+    Group{y:top+std.f64.max(0.0,(room-h)*0.5),h,size,title,lead,gap,visual}
+}
+
 priv fn workflows_page(mut c:Canvas,s:State,index:u64,mut hits:Vec<Hit>) {
+    let g=agents_group(mut c,s,index)
     let count:u64=if compact(s) {1} else {2}
-    let size=std.f64.min(21.0,std.f64.max(16.0,s.w*0.013))
+    let size=g.size
+    let gap=g.gap
+    let vh=g.visual
+    let w=vh/0.42
     let pad=s.w*0.06
     let cw=if count==1 {s.w*0.88} else {s.w*0.405}
-    let title_size=std.f64.min(57.0,s.w*0.071)
-    let y=s.h*0.145
-    let _=fitted(mut c,"Where agents go wrong,",pad,y,s.w*0.89,title_size,INK,0)
-    let _=fitted(mut c,"and what stops them.",pad,y+title_size*1.13,s.w*0.89,title_size,INK,0)
+    if index==0 {
+        text(mut c,"Where agents go wrong,",pad,g.y+g.title*0.76,g.title,DISPLAY,INK,1.0,0)
+        text(mut c,"and what stops them.",pad,g.y+g.title*1.84,g.title,DISPLAY,INK,1.0,0)
+    }
+    let ty=g.y+g.lead+(if index==0 {gap} else {0.0})
     for j in 0..count {
         let i=index*count+j
         let x=pad+(s.w*0.475)*j.to_f64()
-        let h=std.f64.min(cw/2.7,s.h*0.28)
-        let w=h*2.7
         let dx=x+(cw-w)*0.5
-        let ty=s.h*0.32
         let wave=if s.reduced {0.0} else {std.f64.sin(1.4*s.time+2.5*i.to_f64())}
-        let spot=box(x,ty,cw,h+size*2.5)
+        let spot=box(x,ty,cw,vh+gap+size*1.6)
         hits.push(Hit {area:spot,action:60+i})
-        study_model(mut c,s,i,dx+10.0*s.yaw,ty+h*0.5+wave*5.0+8.0*s.tilt,w)
+        study_model(mut c,s,i,dx+10.0*s.yaw,ty+vh*0.5+wave*5.0+8.0*s.tilt,w)
         let name=study_name(i)
-        let head_size=std.f64.min(size*1.46,cw*24.0/measure(c,name,24.0,BOLD))
-        let base=ty+h+size*2.1
-        let hot=over(s,spot)
-        text(mut c,name,x,base,head_size,BOLD,if hot {CORAL} else {INK},1.0,0)
         let tag="Try it"
-        let tag_size=std.f64.min(size*0.72,13.0)
+        let tag_size=size*0.85
         let tag_w=measure(c,tag,tag_size,BOLD)
-        if measure(c,name,head_size,BOLD)+tag_w+size*1.6<=cw {
-            text(mut c,tag,x+cw-tag_w,base,tag_size,BOLD,if hot {CORAL} else {AQUA},1.0,0)
-        }
-        let next=paragraph(mut c,study_copy(i),x,base+size*1.9,cw,size,INK,0)
-        let _=paragraph(mut c,prevention(i),x,next+size*0.58,cw,size,AQUA,0)
+        let fit=std.f64.min(size*1.5,(cw-tag_w-size)/measure(c,name,1.0,BOLD))
+        let base=ty+vh+gap+size
+        let hot=over(s,spot)
+        text(mut c,name,x,base,fit,BOLD,if hot {CORAL} else {INK},1.0,0)
+        text(mut c,tag,x+cw-tag_w,base,tag_size,BOLD,if hot {CORAL} else {AQUA},1.0,0)
+        let next=paragraph(mut c,study_copy(i),x,base+size*1.8,cw,size,INK,0)
+        let _=paragraph(mut c,prevention(i),x,next+size*0.5,cw,size,AQUA,0)
     }
 }
 
@@ -96,49 +132,94 @@ priv fn protection(path:u64) -> str {
     }
 }
 
+priv fn walk_group(mut c:Canvas,s:State) -> Group {
+    let small=compact(s)
+    let w=s.w*0.89
+    let title=std.f64.min(if small {40.0} else {60.0},std.f64.min(s.w*0.077,w/std.f64.max(1.0,measure(c,"Where does the work stop?",1.0,DISPLAY))))
+    let size=if small {if s.h<650.0 {15.5} else {std.f64.min(19.0,s.w*0.043)}} else {std.f64.min(20.0,s.w*0.013+3.5)}
+    let cw=if small {w} else {w*0.47}
+    let h1=gal_para_h(mut c,outcome(s.path,s.broken),cw,size)
+    let h2=gal_para_h(mut c,protection(s.path),cw,size)
+    let visual=std.f64.min(s.h*0.27,w/3.6)
+    let pick=if small {21.0} else {-27.0}
+    let stack=if small {h1+h2+size*4.8} else {std.f64.max(h1,h2)+size*1.77}
+    let top=std.f64.max(20.0,s.h*0.055)
+    let room=s.h-top-std.f64.max(34.0,s.h*0.064)-(if small {8.0} else {30.0})
+    let total=title*1.06+36.0+pick+42.0+visual+size*3.4+stack
+    // Share the free height between the parts, then center the whole group.
+    let gap=std.f64.min(30.0,std.f64.max(6.0,(room-total)*0.16))
+    let h=total+gap*3.0
+    Group{y:top+std.f64.max(0.0,(room-h)*0.5),h,size,title,lead:pick,gap,visual}
+}
+
+// Projects fill the screen. The sections about agents follow each other like
+// a page of text: the distance to the next one depends on how tall they are.
+priv fn page_step(mut c:Canvas,s:State,n:u64) -> f64 {
+    let end=last_page(s).to_u64()-2
+    if n<8 || n>end {return 1.0}
+    let a=if n<end {agents_group(mut c,s,n-8).h} else {walk_group(mut c,s).h}
+    let b=if n+1<end {agents_group(mut c,s,n-7).h} else if n+1==end {walk_group(mut c,s).h} else {s.h*(if compact(s) {0.72} else {0.45})}
+    let gap=std.f64.min(150.0,std.f64.max(84.0,s.h*0.14))
+    std.f64.min(1.0,std.f64.max(0.45,((a+b)*0.5+gap)/s.h))
+}
+
+// Distance in screens from the current scroll position to page n, for the
+// pages next to it.
+priv fn page_offset(mut c:Canvas,s:State,n:u64) -> f64 {
+    let at=std.f64.floor(s.scroll)
+    let k=at.to_u64()
+    let into=(s.scroll-at)*page_step(mut c,s,k)
+    if n<k {return -into-page_step(mut c,s,n)}
+    let d=-into
+    for i in k..n {d+=page_step(mut c,s,i)}
+    d
+}
+
 priv fn walkthrough(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
+    let g=walk_group(mut c,s)
     let small=compact(s)
     let pad=s.w*0.055
     let w=s.w-2.0*pad
-    let base=s.h*0.136
-    let _=fitted(mut c,"Where does the work stop?",pad,base,w,s.w*0.046,INK,0)
-    let y=base+std.f64.min(80.0,s.h*0.09)
+    let fs=g.size
+    let cw=if small {w} else {w*0.47}
+    let gap=g.gap
+    let height=g.visual
+    let base=g.y+g.title*0.76
+    text(mut c,"Where does the work stop?",pad,base,g.title,DISPLAY,INK,1.0,0)
+    let y=base+g.title*0.3+36.0+gap*0.4
     let sx=pad
     for i in 0..4 {
         let name=match i {0=>"Handoff",1=>"Review",2=>"Watch",_=>"Release"}
-        let z=if small {std.f64.min(15.0,s.w*0.036)} else {17.0}
+        let z=if small {std.f64.min(18.0,s.w*0.042)} else {18.0}
         let x=link(mut c,s,mut hits,20+i,name,sx,y,z,if s.path==i {CORAL} else {INK})
         if s.path==i {line(mut c,sx,y+8.0,sx+x,y+8.0,2.0,CORAL,1.0)}
-        sx+=x+std.f64.min(32.0,w*0.047)
+        sx+=x+std.f64.min(32.0,w*0.06)
     }
     let bx=if small {pad} else {s.w-pad-200.0}
-    let by=if small {y+25.0} else {y-27.0}
+    let by=y+g.lead+(if small {gap*0.3} else {0.0})
     pill(mut c,s,mut hits,24,"All good",box(bx,by,95.0,42.0),if s.broken {0x96b3bd} else {AQUA})
-    pill(mut c,s,mut hits,25,"Break it",box(bx+102.0,by,95.0,42.0),if s.broken {CORAL} else {0x96b3bd})
-    let top=by+62.0
-    let height=std.f64.min(s.h*0.27,w/3.6)
+    pill(mut c,s,mut hits,25,"Break it",box(bx+105.0,by,95.0,42.0),if s.broken {CORAL} else {0x96b3bd})
+    let stage=by+42.0+gap
     let width=height*3.6
     let start=(s.w-width)*0.5
     let count:u64=if s.path==3 {3} else {4}
     let dest=if s.path==1 && s.broken {2} else if s.path==2 && !s.broken {2} else if s.path==3 && s.broken {1} else {count-1}
     let col=width/count.to_f64()
-    hits.push(Hit {area:box(start,top,width,height),action:66})
-    diagram(mut c,s,start,top,width,height,count,dest)
-    let sy=top+height+8.0
+    hits.push(Hit {area:box(start,stage,width,height),action:66})
+    diagram(mut c,s,start,stage,width,height,count,dest)
+    let sy=stage+height+10.0
     for i in 0..count {
         let label=step_name(s.path,i)
-        let fs=std.f64.min(if small {13.0} else {17.0},(col-2.0)*15.0/measure(c,label,15.0,BOLD))
+        let ls=std.f64.min(if small {15.0} else {17.0},(col-4.0)*15.0/measure(c,label,15.0,BOLD))
         let color=if i>dest {0x89a8af} else if i==dest && s.broken {CORAL} else {AQUA}
-        text(mut c,label,start+col*(0.5+i.to_f64()),sy,fs,BOLD,color,1.0,1)
+        text(mut c,label,start+col*(0.5+i.to_f64()),sy,ls,BOLD,color,1.0,1)
     }
-    let fs=if small {16.0} else {std.f64.min(20.0,s.w*0.013+3.5)}
-    let cw=if small {w} else {w*0.47}
-    let y1=sy+std.f64.min(63.0,s.h*0.066)
+    let y1=sy+fs*1.9+gap
     text(mut c,"What happened",pad,y1,fs*1.18,BOLD,AQUA,1.0,0)
-    let y2=paragraph(mut c,outcome(s.path,s.broken),pad,y1+fs*1.77,cw,fs,INK,0)
+    let y2=paragraph(mut c,outcome(s.path,s.broken),pad,y1+fs*1.6,cw,fs,INK,0)
     let x=if small {pad} else {pad+w-cw}
-    let y3=if small {y2+fs*1.25} else {y1}
+    let y3=if small {y2+fs*0.9} else {y1}
     text(mut c,"What protects the work",x,y3,fs*1.18,BOLD,AQUA,1.0,0)
-    let y4=paragraph(mut c,protection(s.path),x,y3+fs*1.77,cw,fs,INK,0)
-    text(mut c,"Illustrative workflow, not live data.",pad,std.f64.max(y2,y4)+fs,14.0,BODY,0xc3d4d4,1.0,0)
+    let y4=paragraph(mut c,protection(s.path),x,y3+fs*1.6,cw,fs,INK,0)
+    text(mut c,"Illustrative workflow, not live data.",pad,std.f64.max(y2,y4)+fs*0.6,14.0,BODY,0xc3d4d4,1.0,0)
 }
