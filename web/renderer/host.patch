@@ -41,7 +41,7 @@
 +  let lastPoint = null
 +  function tick(now) {
 +    raf = 0
-+    if (beat(now)) { raf = requestAnimationFrame(tick); return }
++    if (beat(ui, now)) { raf = requestAnimationFrame(tick); return }
 +    const e = pendingMove
 +    pendingMove = null
 +    if (!e || !point(ev.move, e)) send()
@@ -54,6 +54,9 @@
 +      raf = requestAnimationFrame(tick)
 +    }
 +  }
+@@ -919 +947 @@
+-    lastInterleaved = !!draw(frame, width, height, scale, { baseInk: ink, overlayInk, showShapes, showLabels })
++    lastInterleaved = !!draw(frame, width, height, scale, { baseInk: ink, overlayInk, showShapes, showLabels, ui })
 @@ -922,0 +951 @@
 +    pendingMove = null
 @@ -966 +995,3 @@
@@ -139,11 +142,54 @@
 @@ -120,0 +121,2 @@
 +    const backend = renderer === 'WebGL2' ? 2 : renderer === 'WebGPU' ? 1 : 0
 +    if (!guard(() => e.select_renderer(handle, backend))) throw Error('Unsupported reef renderer')
-@@ -140,0 +143,3 @@
+@@ -140,0 +143,7 @@
 +    caldera: makePlane(4, null),
 +    water: makePlane(1, e.read_surface_water),
 +    colony: makePlane(64, e.read_surface_colony),
-@@ -258,0 +264,12 @@
++    jobs: makePlane(64, null),
++    orders: makePlane(40, null),
++    marks: makePlane(64, null),
++    report: makePlane(4, null),
+@@ -193,0 +203,16 @@
++  // Reef extension: Blood's answers about pace, quality and text. A call may
++  // grow the memory, so the frame's own views are taken again after it.
++  function answer(frame, wanted, call) {
++    return guard(() => {
++      for (const [plane, count] of wanted) ensurePlane(plane, Math.max(count, 1))
++      if (!call()) throw Error('Surface rejected a renderer call')
++      frame.quads = viewBytes(planes.quads, frame.count)
++      frame.water = viewBytes(planes.water, frame.waterBytes)
++      return new Uint32Array(e.memory.buffer, planes.report.ptr, 16)
++    })
++  }
++  const both = (plane, words) => [
++    new Uint32Array(e.memory.buffer, plane.ptr, plane.cap * words),
++    new Float32Array(e.memory.buffer, plane.ptr, plane.cap * words),
++  ]
++
+@@ -195,0 +221,21 @@
++    beat: now => guard(() => e.beat_surface(handle, now)) >>> 0,
++    plan(frame, scale, touch, ready) {
++      const r = answer(frame, [[planes.quads, 1], [planes.jobs, 64], [planes.report, 16]], () => e.plan_surface(
++        handle, scale, (touch ? 1 : 0) | (ready ? 2 : 0), planes.quads.ptr, frame.count,
++        planes.jobs.ptr, planes.jobs.cap, planes.report.ptr, planes.report.cap,
++      ))
++      const [job, jobF] = both(planes.jobs, 16)
++      return {
++        count: r[0], samples: r[1], moving: !!r[2], prepare: !!r[3], cw: r[4], ch: r[5], w: r[6], h: r[7],
++        density: new Float32Array(r.buffer, r.byteOffset, 16)[8], job, jobF,
++      }
++    },
++    words(frame, scale, flags, given) {
++      const n = frame.runs.length
++      const r = answer(frame, [[planes.orders, n], [planes.marks, n], [planes.report, 16]], () => e.word_surface(
++        handle, scale, flags, given, planes.orders.ptr, planes.orders.cap,
++        planes.marks.ptr, planes.marks.cap, planes.report.ptr, planes.report.cap,
++      ))
++      const [order, orderF] = both(planes.orders, 10)
++      return { asks: r[0], fresh: r[1], count: r[2], same: !!r[3], order, orderF, labels: viewBytes(planes.marks, r[2]) }
++    },
+@@ -258,0 +305,12 @@
 +        // Reef extension: four system words for input, two for the simulated
 +        // surface and the single static branch buffer. Read before memory grows.
 +        const fieldSize = hv.getUint32(104, true), branchCount = hv.getUint32(108, true)
@@ -156,7 +202,7 @@
 +          colony = viewBytes(planes.colony, count).slice()
 +        }
 +        const waterBytes = pull(planes.water, fieldSize)
-@@ -271,0 +289,16 @@
+@@ -271,0 +330,16 @@
 +        let caldera = null
 +        if (mode === 3 && renderer !== 'WebGL2' && nq) {
 +          const q = new DataView(e.memory.buffer, planes.quads.ptr, STRIDE.quad)
@@ -173,10 +219,10 @@
 +            caldera = { width, height, pixels: viewBytes(p, width * height) }
 +          }
 +        }
-@@ -288 +321,3 @@
+@@ -288 +362,3 @@
 -          abi,
 +          abi, handX, handY, strength, mode, caldera,
-+          water: viewBytes(planes.water, waterBytes),
++          water: viewBytes(planes.water, waterBytes), waterBytes,
 +          colony: branchCount ? colony : null,
 --- a/host/render.js
 +++ b/host/render.js

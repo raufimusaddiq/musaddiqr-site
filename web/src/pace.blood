@@ -1,0 +1,111 @@
+namespace reef
+
+// Keeps an even rhythm on every phone. A fast display that can't be filled
+// gets every other frame, because a steady 60 looks smoother than a ragged
+// 90. If frames still go missing, the scene behind the text gets lighter in
+// one step at a time. If none of the steps help, they are taken back.
+priv const LIGHTEST:u64=2
+priv const TICKS:u64=40
+priv const GAPS:u64=26
+
+priv struct Pace {
+    level:u64 = 0
+    capped:bool = false
+    // Milliseconds from one refresh of the display to the next.
+    quick:f64 = 16.7
+    last:f64 = 0.0
+    painted:f64 = 0.0
+    before:f64 = 0.0
+    tries:u64 = 0
+    skip:u64 = 0
+    rest:u64 = 0
+    ticks:Vec<f64> = []
+    gaps:Vec<f64> = []
+}
+
+// The value with `rank` others below it.
+priv fn ranked(list:Vec<f64>,rank:u64) -> f64 {
+    for x in list {
+        let below:u64=0
+        let upto:u64=0
+        for y in list {
+            if y<x {below+=1}
+            if y<=x {upto+=1}
+        }
+        if below<=rank && upto>rank {return x}
+    }
+    0.0
+}
+
+// Leaves out the two worst: a single hitch says nothing about the pace.
+priv fn typical(gaps:Vec<f64>) -> f64 {
+    let sum=0.0
+    let worst=0.0
+    let second=0.0
+    for x in gaps {
+        sum+=x
+        if x>worst {second=worst;worst=x}
+        else if x>second {second=x}
+    }
+    (sum-worst-second)/(gaps.len()-2).to_f64()
+}
+
+priv fn judge(mut p:Pace) {
+    let gap=typical(p.gaps)
+    p.gaps.clear()
+    if !p.capped && p.quick<9.5 && gap>p.quick*1.2 {
+        p.capped=true
+        p.skip=4
+        return
+    }
+    let goal=if p.capped || p.quick>13.0 {16.7} else {p.quick}
+    if p.rest>0 {p.rest-=1;return}
+    if gap<goal*1.1 {p.before=0.0;return}
+    if p.tries>1 {return}
+    if p.level<LIGHTEST {
+        // One step may be too small to reach the next display frame, so keep
+        // going down before deciding that lighter scenes don't help.
+        if p.before==0.0 {p.before=gap}
+        p.level+=1
+        p.skip=6
+    } else if p.before>0.0 && gap>p.before*0.9 {
+        p.level=0
+        p.before=0.0
+        p.tries+=1
+        p.rest=8
+    }
+}
+
+// Called with every display frame. False means: leave this one out. Only a
+// `live` page is judged, because the opening is drawn at one size.
+priv fn beat(mut p:Pace,now:f64,live:bool) -> bool {
+    let dt=now-p.last
+    p.last=now
+    if dt>2.0 && dt<100.0 {
+        p.ticks.push(dt)
+        if p.ticks.len()==TICKS {
+            p.quick=ranked(p.ticks,8)
+            p.ticks.clear()
+        }
+    }
+    let gap=now-p.painted
+    if p.capped && gap<12.0 {return false}
+    p.painted=now
+    if !live || gap<=0.0 || gap>250.0 {p.gaps.clear();return true}
+    if p.skip>0 {p.skip-=1;return true}
+    p.gaps.push(gap)
+    if p.gaps.len()==GAPS {judge(mut p)}
+    true
+}
+
+// Bit 0 leaves the frame out, bits 1 and 2 are the level, bit 3 says a fast
+// display is held at half, and the rest is its refresh rate.
+@export("beat_surface")
+pub fn beat_surface(handle:u64,now:f64) -> u32 {
+    let .Some(app)=std.hot.try_box_take<Browser>(handle) else {return 0}
+    defer {std.hot.box_put(handle,move app)}
+    let live=app.c.backend==2 && scene_mode(app.s)==0 && app.s.leave>=1.0
+    let show=beat(mut app.pace,now,live)
+    (if show {0u32} else {1u32})|(app.pace.level.to_u32()<<1)|(if app.pace.capped {8u32} else {0u32})
+        |(page_round(1000.0/app.pace.quick).to_u32()<<8)
+}

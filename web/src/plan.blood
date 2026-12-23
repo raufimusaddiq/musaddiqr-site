@@ -1,0 +1,262 @@
+namespace reef
+
+// Decides how finely each part of a frame is drawn. The renderer only
+// carries it out.
+priv const ATLAS:f64=2048.0
+priv const NEVER:f64=1000000000.0
+priv const CHANGED:f64=1000000.0
+priv const ROUGH:f64=100000.0
+// Marks a model that has its picture while a frame is being planned.
+priv const HUNG:u32=1024
+// The display is a touch screen, and the model shader has been compiled.
+priv const TOUCH:u32=1
+priv const READY:u32=2
+
+// Fills an atlas from left to right in rows.
+@derive(Copy)
+priv struct Shelf {
+    x:f64 = 0.0
+    y:f64 = 0.0
+    row:f64 = 0.0
+}
+
+priv fn shelve(mut s:Shelf,w:f64,h:f64,space:f64) -> Option<(f64,f64)> {
+    if s.x+w>ATLAS {
+        s.x=0.0
+        s.y+=s.row
+        s.row=0.0
+    }
+    if w>ATLAS || s.y+h>ATLAS {return .None}
+    let at=(s.x,s.y)
+    s.x+=w+space
+    s.row=std.f64.max(s.row,h+space)
+    .Some(at)
+}
+
+// The last picture of one model about agents. Tracing it costs far more than
+// drawing it, so it stays in an atlas until it has changed.
+priv struct Plate {
+    id:u64
+    x:f64
+    y:f64
+    w:f64
+    h:f64
+    traced:bool = false
+    turn:u64 = 0
+    samples:u64 = 0
+    model:u64 = 0
+    fill:u64 = 0
+    on:f64 = 0.0
+}
+
+@derive(Copy)
+priv struct Todo {
+    quad:u64
+    plate:u64
+    scale:f64
+    need:f64
+}
+
+priv struct Studio {
+    shelf:Shelf = Shelf{}
+    plates:Vec<Plate> = []
+    todo:Vec<Todo> = []
+    turn:u64 = 0
+    // Frames since the page last moved.
+    still:u64 = 0
+    resting:f64 = 0.0
+}
+
+// One model to trace: its place in the atlas, then what the shader needs.
+@repr(C, nopad) @derive(Copy)
+priv struct Job {
+    x:u32 = 0
+    y:u32 = 0
+    w:u32 = 0
+    h:u32 = 0
+    rect:Rect = Rect{}
+    info:u64 = 0
+    size:u64 = 0
+    ink:u64 = 0
+    model:u32 = 0
+    scale:f32 = 0.0f32
+}
+
+priv fn low(x:u64) -> f64 {std.f32.from_bits((x&0xffffffff).to_u32()).to_f64()}
+priv fn high(x:u64) -> f64 {std.f32.from_bits((x>>32).to_u32()).to_f64()}
+
+priv fn step_of(level:u64,first:f64,second:f64,third:f64) -> f64 {
+    if level==0 {first} else if level==1 {second} else {third}
+}
+
+// Samples of the models traced in one frame.
+priv fn trace_budget(level:u64,touch:bool) -> f64 {
+    if touch {step_of(level,200000.0,110000.0,60000.0)} else {step_of(level,300000.0,160000.0,80000.0)}
+}
+
+// Pixels for the water behind the page. It is soft, so a phone spends its
+// time on the text, coral and models in front instead.
+priv fn water_budget(level:u64,touch:bool) -> f64 {
+    if touch {step_of(level,340000.0,210000.0,130000.0)} else {step_of(level,720000.0,420000.0,240000.0)}
+}
+
+// Multisampled shapes are sharp at two pixels to a point, and very large
+// windows stay within six million pixels.
+priv fn scene_density(s:State,level:u64,density:f64) -> f64 {
+    let most=std.f64.min(step_of(level,2.0,1.75,1.5),std.f64.sqrt(6000000.0/(s.w*s.h)))
+    std.f64.min(density,std.f64.max(1.0,most))
+}
+
+priv fn pixels(x:f64) -> f64 {std.f64.max(1.0,page_round(x))}
+
+// How fast a finished picture goes out of date.
+priv fn liveliness(model:u64,on:f64) -> f64 {
+    match model {6=>1.0+on*7.0,20=>0.05,2=>2.0,11=>2.0,_=>0.7}
+}
+
+// How badly a model needs a new picture.
+priv fn urgency(p:Plate,q:Quad,turn:u64,finest:u64) -> f64 {
+    let model=q.shadow&0xffffffff
+    let on=high(q.extra)
+    if !p.traced {NEVER}
+    else if p.model!=model || p.fill!=q.fill || p.on!=on {CHANGED}
+    else if p.samples<finest {ROUGH}
+    else {(turn-p.turn).to_f64()*liveliness(model,on)}
+}
+
+priv fn job_of(p:Plate,q:Quad,scale:f64) -> Job {
+    Job{x:p.x.to_u32(),y:p.y.to_u32(),w:p.w.to_u32(),h:p.h.to_u32(),rect:q.rect,
+        info:q.extra,size:q.end,ink:q.fill,model:(q.shadow&0xffffffff).to_u32(),scale:scale.to_f32()}
+}
+
+// Points a shape at its picture, half a pixel in so that no neighbor bleeds
+// into it.
+priv fn hang(p:Plate,mut q:Quad) {
+    if !p.traced {return}
+    q.kind=HUNG
+    q.extra=pair((p.x+0.5)/ATLAS,(p.y+0.5)/ATLAS)
+    q.end=pair((p.w-1.0)/ATLAS,(p.h-1.0)/ATLAS)
+}
+
+// Finds a plate for every model in the frame. False if the atlas is full.
+priv fn seat(mut st:Studio,quads:[Quad],density:f64,finest:u64) -> bool {
+    st.todo.clear()
+    for i in 0..quads.len() {
+        let q=quads[i]
+        if q.kind!=24 {continue}
+        let model=q.shadow&0xffffffff
+        let id=q.shadow>>32
+        let scale=std.f64.min(density,(if model==20 {1400.0} else {480.0})/q.rect.w.to_f64())
+        let w=pixels(q.rect.w.to_f64()*scale)
+        let h=pixels(q.rect.h.to_f64()*scale)
+        let at:u64=0
+        while at<st.plates.len() && st.plates[at].id!=id {at+=1}
+        if at==st.plates.len() || st.plates[at].w!=w || st.plates[at].h!=h {
+            let .Some(place)=shelve(mut st.shelf,w,h,2.0) else {return false}
+            let (x,y)=place
+            let plate=Plate{id,x,y,w,h}
+            if at==st.plates.len() {st.plates.push(move plate)} else {st.plates[at]=move plate}
+        }
+        let need=urgency(st.plates[at],q,st.turn,finest)
+        st.todo.push(Todo{quad:i,plate:at,scale,need})
+    }
+    true
+}
+
+// A frame traces a fixed number of samples: new models first, then changed
+// ones, then the liveliest. A moving page only traces what it has never
+// shown, quickly. Rough pictures are finished when it rests.
+priv fn sculpt(mut st:Studio,mut quads:[Quad],mut jobs:[Job],density:f64,level:u64,touch:bool,ready:bool) -> (u64,u64) {
+    let finest:u64=if level>0 {2} else {4}
+    let moving=st.still<6
+    let samples:u64=if moving {2} else {finest}
+    st.turn+=1
+    if !seat(mut st,quads,density,finest) {
+        // The atlas is full of old sizes. Start it again.
+        st.plates.clear()
+        st.shelf=Shelf{}
+        let _=seat(mut st,quads,density,finest)
+    }
+    let budget=trace_budget(level,touch)
+    let left=budget
+    let count:u64=0
+    while ready && count<jobs.len() {
+        let best=st.todo.len()
+        for i in 0..st.todo.len() {
+            if st.todo[i].need>=0.0 && (best==st.todo.len() || st.todo[i].need>st.todo[best].need) {best=i}
+        }
+        if best==st.todo.len() {break}
+        let t=st.todo[best]
+        let cost=st.plates[t.plate].w*st.plates[t.plate].h*samples.to_f64()
+        // Objects coming into view may take three frames' worth at once.
+        let spare=if t.need==NEVER && !moving {left+2.0*budget} else {left}
+        if t.need<(if moving {CHANGED} else {2.0}) || (left<budget && cost>spare) {break}
+        left-=cost
+        let q=quads[t.quad]
+        jobs[count]=job_of(st.plates[t.plate],q,t.scale)
+        count+=1
+        st.plates[t.plate].traced=true
+        st.plates[t.plate].turn=st.turn
+        st.plates[t.plate].samples=samples
+        st.plates[t.plate].model=q.shadow&0xffffffff
+        st.plates[t.plate].fill=q.fill
+        st.plates[t.plate].on=high(q.extra)
+        st.todo[best].need=-1.0
+    }
+    for t in st.todo {hang(st.plates[t.plate],mut quads[t.quad])}
+    // A model without a picture yet is skipped.
+    for q in mut quads {
+        if q.kind==24 {q.kind=9}
+        else if q.kind==HUNG {q.kind=24}
+    }
+    (count,samples)
+}
+
+// Called once for each frame that is drawn, with the shapes of that frame.
+// Fills `report` with the number of jobs, their samples, whether the page is
+// moving, whether to prepare the model shader, the size of the canvas, the
+// size of the water behind it, and the density of the shapes.
+@export("plan_surface")
+pub fn plan_surface(handle:u64,density:f64,flags:u32,mut quads:[Quad],mut jobs:[Job],mut report:[u32]) -> u32 {
+    if report.len()<9 {return 0}
+    let .Some(app)=std.hot.try_box_take<Browser>(handle) else {return 0}
+    defer {std.hot.box_put(handle,move app)}
+    let touch=flags&TOUCH!=0
+    let ready=flags&READY!=0
+    let level=app.pace.level
+    let departure=0.0
+    let travel=0.0
+    let models=false
+    if quads.len()>0 && quads[0].kind==9 {
+        departure=high(quads[0].extra)
+        travel=low(quads[0].shadow)
+    }
+    for i in 0..quads.len() {if quads[i].kind==24 {models=true;break}}
+    let resting=travel==app.studio.resting && !(departure>0.0 && departure<1.0)
+    app.studio.still=if resting {app.studio.still+1} else {0}
+    app.studio.resting=travel
+    let count:u64=0
+    let samples:u64=0
+    // The models keep their size when the canvas gets lighter.
+    if models {
+        let (n,fine)=sculpt(mut app.studio,mut quads,mut jobs,std.f64.min(2.0,density),level,touch,ready)
+        count=n
+        samples=fine
+    }
+    let scale=scene_density(app.s,level,density)
+    let w=pixels(app.s.w*scale)
+    let h=pixels(app.s.h*scale)
+    // The water never changes with scrolling, so it stays put under a finger.
+    let budget=if departure>0.0 && scene_mode(app.s)==0 {water_budget(level,touch)} else {1600000.0}
+    let ratio=std.f64.min(1.0,std.f64.sqrt(budget/(w*h)))
+    report[0]=count.to_u32()
+    report[1]=samples.to_u32()
+    report[2]=if app.studio.still<6 {1} else {0}
+    report[3]=if models || app.studio.still>24 {1} else {0}
+    report[4]=w.to_u32()
+    report[5]=h.to_u32()
+    report[6]=pixels(w*ratio).to_u32()
+    report[7]=pixels(h*ratio).to_u32()
+    report[8]=scale.to_f32().to_bits()
+    1
+}

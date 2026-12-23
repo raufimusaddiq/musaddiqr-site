@@ -1,0 +1,221 @@
+namespace reef
+
+// A display that ticks at `hz` and a scene that takes `cost` milliseconds at
+// each level, after a light opening. A frame lands on the next tick after
+// its cost. Returns the
+// gaps of the last three seconds: their number, average and spread.
+priv struct Phone {
+    p:Pace = Pace{}
+    seed:u64 = 7
+    count:f64 = 0.0
+    sum:f64 = 0.0
+    squares:f64 = 0.0
+}
+
+priv fn use_phone(hz:f64,a:f64,b:f64,c:f64) -> Phone {
+    let v=Phone{}
+    let t:f64=1000.0
+    let busy:f64=0.0
+    let last:f64=0.0
+    while t<13000.0 {
+        t+=1000.0/hz
+        if t<busy || !beat(mut v.p,t,t>3000.0) {continue}
+        v.seed=v.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+        let luck=0.93+0.14*(v.seed>>40).to_f64()/16777216.0
+        busy=t+(if t>3000.0 {step_of(v.p.level,a,b,c)} else {4.0})*luck
+        let gap=t-last
+        last=t
+        if t>10000.0 {
+            v.count+=1.0
+            v.sum+=gap
+            v.squares+=gap*gap
+        }
+    }
+    v
+}
+
+priv fn rate(v:Phone) -> f64 {1000.0*v.count/v.sum}
+
+priv fn jitter(v:Phone) -> f64 {
+    let mean=v.sum/v.count
+    std.f64.sqrt(std.f64.max(0.0,v.squares/v.count-mean*mean))
+}
+
+test "a phone that keeps up is left at full quality" {
+    let sixty=use_phone(60.0,9.0,9.0,9.0)
+    assert sixty.p.level==0 && !sixty.p.capped
+    assert rate(sixty)>59.0 && jitter(sixty)<0.5
+    let fast=use_phone(120.0,6.0,6.0,6.0)
+    assert fast.p.level==0 && !fast.p.capped
+    assert rate(fast)>119.0 && jitter(fast)<0.5
+    let saving=use_phone(30.0,9.0,9.0,9.0)
+    assert rate(saving)>29.0 && jitter(saving)<0.5
+}
+
+test "a slow 60 Hz phone goes down only as far as it helps" {
+    let two=use_phone(60.0,24.0,19.0,14.0)
+    assert two.p.level==2
+    assert rate(two)>59.0 && jitter(two)<0.5
+    let one=use_phone(60.0,19.0,14.0,11.0)
+    assert one.p.level==1
+    assert rate(one)>59.0 && jitter(one)<0.5
+}
+
+test "lighter scenes are taken back when they don't help" {
+    let v=use_phone(60.0,24.0,24.0,24.0)
+    assert v.p.tries>0
+}
+
+test "a fast display that can't be filled is held at a steady 60" {
+    let v=use_phone(120.0,11.0,11.0,11.0)
+    assert v.p.capped && v.p.level==0
+    assert rate(v)>59.0 && rate(v)<61.0 && jitter(v)<0.5
+    let slow=use_phone(120.0,22.0,17.5,13.0)
+    assert slow.p.level==2
+    assert rate(slow)>59.0 && jitter(slow)<0.5
+}
+
+test "the shelf wraps, leaves room and says when it is full" {
+    let s=Shelf{}
+    assert shelve(mut s,1000.0,900.0,2.0)==.Some((0.0,0.0))
+    assert shelve(mut s,1000.0,800.0,2.0)==.Some((1002.0,0.0))
+    assert shelve(mut s,1000.0,800.0,2.0)==.Some((0.0,902.0))
+    assert shelve(mut s,2000.0,800.0,2.0)==.None
+    assert shelve(mut s,3000.0,8.0,2.0)==.None
+}
+
+priv fn model_quad(id:u64,on:f64) -> Quad {
+    Quad{kind:24,rect:rect(box(0.0,0.0,150.0,150.0)),extra:pair(1.0,on),shadow:6|(id<<32)}
+}
+
+test "a frame traces new models first and keeps their pictures" {
+    assert std.mem.size_of<Job>()==64
+    let st=Studio{still:10}
+    let jobs:[Job;8]=[Job{};8]
+    let q:[Quad;4]=[model_quad(1,0.0),model_quad(2,0.0),model_quad(3,0.0),Quad{}]
+    // 300 x 300 pixels with 4 samples is more than one frame's budget.
+    let (count,samples)=sculpt(mut st,mut q,mut jobs,2.0,0,true,true)
+    assert count==1 && samples==4
+    assert jobs[0].w==300 && jobs[0].model==6
+    assert q[0].kind==24 && q[1].kind==9 && q[2].kind==9 && q[3].kind==0
+    assert low(q[0].extra)>0.0
+    for _ in 0..2 {
+        q=[model_quad(1,0.0),model_quad(2,0.0),model_quad(3,0.0),Quad{}]
+        let (more,_)=sculpt(mut st,mut q,mut jobs,2.0,0,true,true)
+        assert more==1
+    }
+    assert q[0].kind==24 && q[1].kind==24 && q[2].kind==24
+    // One that changes goes before one that is only getting old.
+    q=[model_quad(1,0.0),model_quad(2,0.0),model_quad(3,1.0),Quad{}]
+    let (again,_)=sculpt(mut st,mut q,mut jobs,2.0,0,true,true)
+    assert again==1 && jobs[0].y==st.plates[2].y.to_u32() && jobs[0].x==st.plates[2].x.to_u32()
+    // Nothing old is traced again under a moving finger.
+    st.still=0
+    q=[model_quad(1,0.0),model_quad(2,0.0),model_quad(3,1.0),Quad{}]
+    let (none,rough)=sculpt(mut st,mut q,mut jobs,2.0,0,true,true)
+    assert none==0 && rough==2
+}
+
+test "models wait for their shader and survive a full atlas" {
+    let st=Studio{still:10}
+    let jobs:[Job;8]=[Job{};8]
+    for size in 0..60 {
+        let q:[Quad;1]=[model_quad(1,0.0)]
+        q[0].rect.w=(150+size).to_f32()
+        q[0].rect.h=(150+size).to_f32()
+        let (waiting,_)=sculpt(mut st,mut q,mut jobs,2.0,0,true,false)
+        assert waiting==0 && q[0].kind==9
+        q[0].kind=24
+        let (count,_)=sculpt(mut st,mut q,mut jobs,2.0,0,true,true)
+        assert count==1 && q[0].kind==24
+        assert jobs[0].x+jobs[0].w<=2048 && jobs[0].y+jobs[0].h<=2048
+    }
+    assert st.plates.len()==1
+}
+
+test "the plan sizes the canvas and the water from the pace" {
+    let handle=open_surface(430.0f32,751.0f32,false)
+    let h:[u32;32]=[0u32;32]
+    assert step_surface(handle,1,0,0,0,0,mut h)==1
+    let q:[Quad;1]=[Quad{kind:9,extra:pair(0.0,1.0)}]
+    let jobs:[Job;1]=[Job{}]
+    let report:[u32;9]=[0u32;9]
+    {
+        let app=std.hot.box_take<Browser>(handle)
+        app.s.opening=false
+        app.s.leave=1.0
+        std.hot.box_put(handle,move app)
+    }
+    assert plan_surface(handle,3.0,TOUCH,mut q,mut jobs,mut report)==1
+    assert report[4]==860 && report[5]==1502
+    assert report[6]*report[7]<342000 && report[6]*report[7]>338000
+    {
+        let app=std.hot.box_take<Browser>(handle)
+        app.pace.level=2
+        std.hot.box_put(handle,move app)
+    }
+    assert plan_surface(handle,3.0,TOUCH,mut q,mut jobs,mut report)==1
+    assert report[4]==645 && report[6]*report[7]<131000
+    assert beat_surface(handle,1000.0)&7==4
+    assert close_surface(handle)
+}
+
+test "a line is measured and set once, and moving doesn't set it again" {
+    assert std.mem.size_of<Order>()==40
+    assert std.mem.size_of<Label>()==64
+    let c=canvas()
+    c.tx=Transform{clip:box(0.0,0.0,400.0,800.0)}
+    let p=Press{}
+    let orders:[Order;4]=[Order{};4]
+    let labels:[Label;4]=[Label{};4]
+    let report:[u32;4]=[0u32;4]
+    text(mut c,"Written in",20.0,100.0,15.0,BODY,INK,1.0,0)
+    text(mut c,"Blood",20.0,140.0,15.0,BODY,INK,1.0,0)
+    set_words(mut p,c,3.0,0,0,mut orders,mut labels,mut report)
+    assert report[0]==2
+    orders[0].wide=70.0f32
+    orders[1].wide=40.0f32
+    set_words(mut p,c,3.0,0,2,mut orders,mut labels,mut report)
+    assert report[0]==0 && report[1]==2 && report[2]==2 && report[3]==0
+    assert orders[0].w==210+2*orders[0].pad
+    assert labels[0].area.w==(orders[0].w-2).to_f32()
+    set_words(mut p,c,3.0,0,0,mut orders,mut labels,mut report)
+    assert report[1]==0 && report[3]==1
+    // A line that moved is drawn again but not set again.
+    let y=labels[0].area.y
+    c.runs[0].rect.y+=10.0f32
+    set_words(mut p,c,3.0,0,0,mut orders,mut labels,mut report)
+    assert report[0]==0 && report[1]==0 && report[3]==0
+    assert labels[0].area.y==y+30.0f32
+    // Zooming type reuses its picture until the page rests.
+    c.runs[0].size+=16
+    set_words(mut p,c,3.0,MOVING,0,mut orders,mut labels,mut report)
+    assert report[0]==0
+    set_words(mut p,c,3.0,0,0,mut orders,mut labels,mut report)
+    assert report[0]==1
+    // New fonts mean new widths.
+    c.runs[0].size-=16
+    set_words(mut p,c,3.0,FORGET,0,mut orders,mut labels,mut report)
+    assert report[0]==2
+}
+
+test "a full text atlas is started again without new measurements" {
+    let c=canvas()
+    c.tx=Transform{clip:box(0.0,0.0,400.0,800.0)}
+    let p=Press{}
+    let orders:[Order;4]=[Order{};4]
+    let labels:[Label;4]=[Label{};4]
+    let report:[u32;4]=[0u32;4]
+    for i in 0..40 {
+        c.runs.clear()
+        c.words.clear()
+        text(mut c,"line $i",20.0,100.0,60.0,BODY,INK,1.0,0)
+        set_words(mut p,c,3.0,0,0,mut orders,mut labels,mut report)
+        assert report[0]==1
+        orders[0].wide=500.0f32
+        set_words(mut p,c,3.0,0,1,mut orders,mut labels,mut report)
+        assert report[0]==0 && report[1]==1 && report[2]==1
+        assert orders[0].y+orders[0].h<=2048
+    }
+    assert p.words.len()==40
+}

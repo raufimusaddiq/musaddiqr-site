@@ -1,0 +1,199 @@
+namespace reef
+
+// Places each line of text at the full density of the screen. A line is set
+// once into an atlas; after that a frame only moves its finished picture, so
+// scrolling never sets type again. Only the browser knows the exact width of
+// a line, so Blood asks for the widths it hasn't seen.
+priv const MOVING:u32=1
+priv const REDRAW:u32=2
+priv const FORGET:u32=4
+priv const NOWHERE:u64=0xffffffffffffffff
+
+// `shape` stands for the text and its face. Sizes are in screen pixels,
+// except `size` and `wide`, which are in points.
+priv struct Word {
+    shape:u64
+    size:f64
+    density:f64
+    wide:f64
+    scale:f64
+    pad:f64
+    middle:f64
+    w:f64
+    h:f64
+    x:f64 = 0.0
+    y:f64 = 0.0
+    placed:bool = false
+}
+
+// A question about a line's width, or an order to set it in the atlas.
+@repr(C, nopad) @derive(Copy)
+priv struct Order {
+    run:u32 = 0
+    wide:f32 = 0.0f32
+    x:u32 = 0
+    y:u32 = 0
+    w:u32 = 0
+    h:u32 = 0
+    pad:u32 = 0
+    middle:u32 = 0
+    scale:f32 = 0.0f32
+    spare:u32 = 0
+}
+
+@repr(C, nopad) @derive(Copy)
+priv struct Label {
+    area:Rect = Rect{}
+    cell:Rect = Rect{}
+    clip:Rect = Rect{}
+    ink:Rect = Rect{}
+}
+
+priv struct Press {
+    shelf:Shelf = Shelf{}
+    words:Vec<Word> = []
+    uses:Vec<u64> = []
+    shown:u64 = 0
+}
+
+priv fn stir(h:u64,x:u64) -> u64 {
+    let v=(h^x).wrapping_mul(0x9e3779b97f4a7c15)
+    v^(v>>29)
+}
+
+priv fn shape_of(c:Canvas,r:Run) -> u64 {
+    let h=stir(r.count.to_u64(),r.face.to_u64()+1)
+    let text=c.words.view_of()
+    for i in r.start.to_u64()..(r.start+r.count).to_u64() {h=stir(h,text[i].to_u64()+1)}
+    h
+}
+
+priv fn new_word(shape:u64,size:f64,density:f64,wide:f64) -> Word {
+    let scale=std.f64.min(density,(ATLAS-80.0)/std.f64.max(1.0,wide+size*0.4))
+    let pad=page_ceil(size*scale*0.2)+2.0
+    let h=page_ceil(size*scale*1.6)+4.0
+    Word{shape,size,density,wide,scale,pad,middle:page_round(h*0.5),w:page_ceil(wide*scale)+2.0*pad,h}
+}
+
+// While the page moves, type that is zooming a little reuses its last
+// picture. It is set again, exactly, when the page rests.
+priv fn find_word(p:Press,shape:u64,size:f64,density:f64,moving:bool) -> u64 {
+    let near=NOWHERE
+    let least=0.2
+    for i in 0..p.words.len() {
+        if p.words[i].shape!=shape || p.words[i].density!=density {continue}
+        if p.words[i].size==size {return i}
+        let off=std.f64.abs(size/p.words[i].size-1.0)
+        if off<least {least=off;near=i}
+    }
+    if moving {near} else {NOWHERE}
+}
+
+priv fn order_of(w:Word,run:u64) -> Order {
+    Order{run:run.to_u32(),wide:w.wide.to_f32(),x:w.x.to_u32(),y:w.y.to_u32(),w:w.w.to_u32(),h:w.h.to_u32(),
+        pad:w.pad.to_u32(),middle:w.middle.to_u32(),scale:w.scale.to_f32()}
+}
+
+// Gives every line in use a place in the atlas. False if it is full.
+priv fn settle_words(mut p:Press,mut orders:[Order],mut count:u64) -> bool {
+    for i in 0..p.uses.len() {
+        let at=p.uses[i]
+        if at==NOWHERE || p.words[at].placed {continue}
+        let .Some(place)=shelve(mut p.shelf,p.words[at].w,p.words[at].h,0.0) else {return false}
+        let (x,y)=place
+        p.words[at].x=x
+        p.words[at].y=y
+        p.words[at].placed=true
+        orders[count]=order_of(p.words[at],i)
+        count+=1
+    }
+    true
+}
+
+priv fn place_label(r:Run,w:Word,density:f64) -> Label {
+    let size=r.size.to_f64()/16.0
+    // Atlas pixels to screen pixels: one to one unless the type zooms or has
+    // to be squeezed into its box.
+    let k=size/w.size*density/w.scale
+    let wide=w.wide*size/w.size
+    let room=r.rect.w.to_f64()
+    let squeeze=if wide>room {room/wide} else {1.0}
+    let left=(r.rect.x.to_f64()+r.align.to_f64()*(room-wide*squeeze)*0.5)*density
+    let middle=page_round((r.rect.y.to_f64()+r.rect.h.to_f64()*0.5)*density)
+    let x=r.clip.x.to_f64()
+    let y=r.clip.y.to_f64()
+    let alpha=(r.rgba>>24).to_f64()/255.0
+    Label{
+        area:rect(box(page_round(left-(w.pad-1.0)*k*squeeze),page_round(middle-(w.middle-1.0)*k),(w.w-2.0)*k*squeeze,(w.h-2.0)*k)),
+        cell:rect(box(w.x+1.0,w.y+1.0,w.w-2.0,w.h-2.0)),
+        clip:rect(box(page_round(x*density),page_round(y*density),page_round((x+r.clip.w.to_f64())*density),page_round((y+r.clip.h.to_f64())*density))),
+        ink:rect(box((r.rgba&255).to_f64()/255.0*alpha,((r.rgba>>8)&255).to_f64()/255.0*alpha,((r.rgba>>16)&255).to_f64()/255.0*alpha,alpha)),
+    }
+}
+
+priv fn stir_rect(h:u64,r:Rect) -> u64 {
+    stir(stir(h,r.x.to_bits().to_u64()|(r.y.to_bits().to_u64()<<32)),r.w.to_bits().to_u64()|(r.h.to_bits().to_u64()<<32))
+}
+
+// Report: widths to measure, lines to set, labels to draw, and whether they
+// are all where they were. If it asks for widths, fill them into `orders` and
+// call again with their number as `given`.
+priv fn set_words(mut p:Press,c:Canvas,density:f64,flags:u32,given:u64,mut orders:[Order],mut labels:[Label],mut report:[u32]) {
+    if flags&FORGET!=0 || (given==0 && p.words.len()>512) {
+        p.words.clear()
+        p.shelf=Shelf{}
+    }
+    for i in 0..given {
+        let r=c.runs[orders[i].run.to_u64()]
+        p.words.push(new_word(shape_of(c,r),r.size.to_f64()/16.0,density,orders[i].wide.to_f64()))
+    }
+    p.uses.clear()
+    let asks:u64=0
+    for i in 0..c.runs.len() {
+        let r=c.runs[i]
+        let at=NOWHERE
+        if r.rect.w>0.0f32 && r.rect.h>0.0f32 && r.count>0 && r.size>0 {
+            at=find_word(p,shape_of(c,r),r.size.to_f64()/16.0,density,flags&MOVING!=0)
+            if at==NOWHERE {
+                orders[asks]=Order{run:i.to_u32()}
+                asks+=1
+            }
+        }
+        p.uses.push(at)
+    }
+    report[0]=asks.to_u32()
+    if asks>0 {return}
+    let fresh:u64=0
+    if !settle_words(mut p,mut orders,mut fresh) {
+        // The atlas is full of old lines. Keep their widths and start again.
+        for w in mut p.words {w.placed=false}
+        p.shelf=Shelf{}
+        fresh=0
+        let _=settle_words(mut p,mut orders,mut fresh)
+    }
+    let count:u64=0
+    let seen:u64=1
+    for i in 0..p.uses.len() {
+        let at=p.uses[i]
+        if at==NOWHERE || !p.words[at].placed {continue}
+        let l=place_label(c.runs[i],p.words[at],density)
+        labels[count]=l
+        count+=1
+        seen=stir_rect(stir_rect(stir_rect(stir_rect(seen,l.area),l.cell),l.clip),l.ink)
+    }
+    report[1]=fresh.to_u32()
+    report[2]=count.to_u32()
+    report[3]=if seen==p.shown && fresh==0 && flags&REDRAW==0 {1} else {0}
+    p.shown=seen
+}
+
+@export("word_surface")
+pub fn word_surface(handle:u64,density:f64,flags:u32,given:u32,mut orders:[Order],mut labels:[Label],mut report:[u32]) -> u32 {
+    let .Some(app)=std.hot.try_box_take<Browser>(handle) else {return 0}
+    defer {std.hot.box_put(handle,move app)}
+    let n=app.c.runs.len()
+    if report.len()<4 || orders.len()<n || labels.len()<n || given.to_u64()>n {return 0}
+    for i in 0..given.to_u64() {if orders[i].run.to_u64()>=n {return 0}}
+    set_words(mut app.press_room,app.c,density,flags,given.to_u64(),mut orders,mut labels,mut report)
+    1
+}

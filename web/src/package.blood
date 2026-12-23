@@ -1,5 +1,5 @@
 Package {
     name: "reef"
     version: "0.1.0"
-    ffi: Ffi { symbols: ["select_renderer","open_surface","step_surface","close_surface", "read_surface_*"] }
+    ffi: Ffi { symbols: ["select_renderer","open_surface","step_surface","close_surface", "read_surface_*", "beat_surface","plan_surface","word_surface"] }
 }

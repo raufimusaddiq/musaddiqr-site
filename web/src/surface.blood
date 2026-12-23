@@ -30,6 +30,9 @@ priv struct Browser {
     speed:f64 = 0.0
     intro:bool = false
     rest:bool = false
+    pace:Pace = Pace{}
+    studio:Studio = Studio{}
+    press_room:Press = Press{}
 }
 
 @export("open_surface")
@@ -412,6 +415,10 @@ priv fn render(mut app:Browser) {
     }
 }
 
+priv fn scene_mode(s:State) -> u32 {
+    if s.opening {3} else if s.sonar {1} else if s.modal!=0 {2} else {0}
+}
+
 @export("step_surface")
 pub fn step_surface(handle:u64,now:u64,kind:u32,mods:u32,a:i32,b:i32,mut header:[u32]) -> u32 {
     if header.len()<32 {return 0}
@@ -458,7 +465,7 @@ pub fn step_surface(handle:u64,now:u64,kind:u32,mods:u32,a:i32,b:i32,mut header:
     header[28]=(app.s.mx+0.5).to_f32().to_bits()
     header[29]=(app.s.my+0.5).to_f32().to_bits()
     header[30]=std.f64.max(app.s.pull,app.s.wake).to_f32().to_bits()
-    header[31]=if app.s.opening {3} else if app.s.sonar {1} else if app.s.modal!=0 {2} else {0}
+    header[31]=scene_mode(app.s)
     render(mut app)
     if app.s.modal!=0 {header[1]=if loop_open(app.s) && !app.s.reduced && !app.s.paused {68} else {64}}
     if app.focus!=0 {

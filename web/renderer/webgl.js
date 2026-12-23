@@ -1,14 +1,10 @@
-// Blood owns the camera, water field, coral skeleton and instanced UI.
+// Draws what Blood decides: the camera, water field, coral skeleton, shapes,
+// models, text, pace and quality all come from there.
 import { renderer as fallback, labels, load } from './render.js';
 import { typesetter } from './text.js';
 
 const STRIDE = 80;
-// Pixels for the water behind the page, largest first. It is soft, so a
-// phone spends its time on the text, coral and models in front instead.
-const FIELD = matchMedia('(pointer: coarse)').matches ? [340000, 210000, 130000] : [720000, 420000, 240000];
-// Samples of the models traced in one frame, and the size of their atlas.
-const TRACE = matchMedia('(pointer: coarse)').matches ? [200000, 110000, 60000] : [300000, 160000, 80000];
-const ATLAS = 2048;
+const TOUCH = matchMedia('(pointer: coarse)').matches;
 const ATTRS = [
   [0, 4, false, 0],
   [1, 4, false, 16],
@@ -20,72 +16,30 @@ const ATTRS = [
   [7, 2, true, 72],
 ];
 
-// Keeps an even rhythm on every phone. A fast display that can't be filled
-// gets every other frame, because a steady 60 looks smoother than a ragged
-// 90. If frames still go missing, the scene behind the text gets lighter in
-// one step at a time. If none of the steps help, they are taken back.
-const SHARP = [2, 1.75, 1.5];
 const probe = new URLSearchParams(location.search).has('fps') ? document.createElement('pre') : null;
-let level = 0, live = false, capped = false, last = 0, painted = 0, before = 0, tries = 0, skip = 0, rest = 0;
-let quick = 16.7;
-const gaps = [], ticks = [], costs = { app: 0, draw: 0, from: 0, n: 0, worst: 0, since: 0, gpu: '' };
-const mean = list => list.reduce((a, b) => a + b, 0) / list.length;
-function judge() {
-  // Leave out the two worst: a single hitch says nothing about the pace.
-  const gap = mean(gaps.sort((a, b) => a - b).slice(0, -2));
-  gaps.length = 0;
-  if (!capped && quick < 9.5 && gap > quick * 1.2) { capped = true; skip = 4; return; }
-  const goal = capped || quick > 13 ? 16.7 : quick;
-  if (rest > 0) { rest--; return; }
-  if (gap < goal * 1.1) { before = 0; return; }
-  if (tries > 1) return;
-  if (level < SHARP.length - 1) {
-    // One step may be too small to reach the next display frame, so keep
-    // going down before deciding that lighter scenes don't help.
-    before ||= gap;
-    level++;
-    skip = 6;
-  } else if (before && gap > before * .9) {
-    level = 0;
-    before = 0;
-    tries++;
-    rest = 8;
-  }
-}
+const costs = { app: 0, draw: 0, from: 0, n: 0, worst: 0, since: 0, painted: 0, gpu: '' };
 // Called with every display frame. True means: leave this one out.
-export function beat(now) {
-  const dt = now - last;
-  last = now;
-  if (dt > 2 && dt < 100) {
-    ticks.push(dt);
-    if (ticks.length === 40) {
-      quick = ticks.sort((a, b) => a - b)[8];
-      ticks.length = 0;
-    }
-  }
-  if (capped && now - painted < 12) return true;
-  const gap = now - painted;
-  painted = now;
+export function beat(ui, now) {
+  let pace = 0;
+  // A stopped program is reported by the step that follows.
+  try { pace = ui.beat(now); } catch {}
+  if (pace & 1) return true;
   costs.from = performance.now();
-  if (probe) report(now, gap);
-  // The opening is drawn at one size. Only judge what a step can change.
-  if (!live || gap <= 0 || gap > 250) { gaps.length = 0; return false; }
-  if (skip > 0) { skip--; return false; }
-  gaps.push(gap);
-  if (gaps.length === 26) judge();
+  if (probe) report(now, pace);
   return false;
 }
 // Open the site with ?fps to read these on the phone itself.
-function report(now, gap) {
+function report(now, pace) {
   costs.n++;
-  costs.worst = Math.max(costs.worst, gap);
+  costs.worst = Math.max(costs.worst, now - costs.painted);
+  costs.painted = now;
   if (now - costs.since < 500) return;
   if (!probe.isConnected) {
     probe.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:9;margin:0;padding:8px;background:#000c;color:#fff;font:12px/1.4 monospace;pointer-events:none;white-space:pre-wrap;max-width:70vw';
     document.body.append(probe);
   }
   probe.textContent = `${Math.round(costs.n * 1000 / (now - costs.since))} fps, worst ${costs.worst.toFixed(0)} ms\n`
-    + `display ${Math.round(1000 / quick)} Hz${capped ? ', held at half' : ''}, quality ${SHARP.length - level}/${SHARP.length}\n`
+    + `display ${pace >> 8} Hz${pace & 8 ? ', held at half' : ''}, quality ${3 - (pace >> 1 & 3)}/3\n`
     + `app ${(costs.app / costs.n).toFixed(1)} ms, draw ${(costs.draw / costs.n).toFixed(1)} ms\n`
     + `${innerWidth}x${innerHeight} @${devicePixelRatio} ${costs.gpu}`;
   Object.assign(costs, { app: 0, draw: 0, n: 0, worst: 0, since: now });
@@ -97,56 +51,123 @@ const fonts = Promise.race([
   new Promise(done => setTimeout(done, 1200)),
 ]);
 
+// One triangle that covers the whole target.
+const FULL = `#version 300 es
+  void main() {
+    vec2 xy = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    gl_Position = vec4(xy * 2. - 1., 0., 1.);
+  }`;
+// The water is soft, so it can be drawn smaller than the screen. A
+// Catmull-Rom filter puts it back without the blocks of a plain stretch,
+// and the film grain is added here, one grain to a device pixel.
+const LENS = `#version 300 es
+  precision highp float;
+  uniform sampler2D uField;
+  uniform vec2 uBuffer;
+  uniform vec2 uSize;
+  out vec4 frag;
+  void main() {
+    vec2 at = gl_FragCoord.xy / uSize * uBuffer;
+    vec2 c = floor(at - .5) + .5, f = at - c;
+    vec2 w0 = f * (-.5 + f * (1. - .5 * f));
+    vec2 w1 = 1. + f * f * (-2.5 + 1.5 * f);
+    vec2 w2 = f * (.5 + f * (2. - 1.5 * f));
+    vec2 w3 = f * f * (-.5 + .5 * f);
+    vec2 w = w1 + w2, a = (c - 1.) / uBuffer, m = (c + w2 / w) / uBuffer, b = (c + 2.) / uBuffer;
+    vec3 sum = texture(uField, m).rgb * w.x * w.y;
+    sum += texture(uField, vec2(m.x, a.y)).rgb * w.x * w0.y;
+    sum += texture(uField, vec2(m.x, b.y)).rgb * w.x * w3.y;
+    sum += texture(uField, vec2(a.x, m.y)).rgb * w0.x * w.y;
+    sum += texture(uField, vec2(b.x, m.y)).rgb * w3.x * w.y;
+    vec3 col = clamp(sum / (w.x * w.y + w.x * (w0.y + w3.y) + w.y * (w0.x + w3.x)), 0., 1.);
+    float grain = fract(52.982 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715)))) - .5;
+    frag = vec4(clamp(col + grain * (.010 + .018 * min(1., length(col))), 0., 1.), 1.);
+  }`;
+
+// The parts of WebGL that every pass needs. `free` returns all of it.
+export function build(gl) {
+  const made = [];
+  const make = (kind, ...args) => {
+    const object = gl['create' + kind](...args);
+    if (!object) throw Error(`Cannot allocate a WebGL ${kind}`);
+    made.push([kind, object]);
+    return object;
+  };
+  // Start with `begin` and let the driver compile in the background; the
+  // first use of the result waits for it.
+  const begin = (vertex, fragment) => {
+    const program = make('Program');
+    for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+      const shader = gl.createShader(type);
+      if (!shader) throw Error('Cannot allocate a WebGL shader');
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+    return program;
+  };
+  // Uniforms are keyed by name without their `u`.
+  const finish = program => {
+    const shaders = gl.getAttachedShaders(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      const log = shaders.map(s => gl.getShaderInfoLog(s)).filter(Boolean).join('\n');
+      throw Error(log || gl.getProgramInfoLog(program) || 'Shader link failed');
+    }
+    for (const shader of shaders) gl.deleteShader(shader);
+    const u = { program };
+    for (let i = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); i--;) {
+      const { name } = gl.getActiveUniform(program, i);
+      u[name.slice(1)] = gl.getUniformLocation(program, name);
+    }
+    return u;
+  };
+  const link = (vertex, fragment) => finish(begin(vertex, fragment));
+  // Leaves the new texture bound to its unit.
+  const texture = (unit, format, w, h, filter = gl.LINEAR, wrap = gl.CLAMP_TO_EDGE) => {
+    const t = make('Texture');
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    if (format) gl.texStorage2D(gl.TEXTURE_2D, 1, format, w, h);
+    for (const name of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, name, filter);
+    for (const name of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, name, wrap);
+    return t;
+  };
+  // Leaves the new framebuffer bound.
+  const target = (textures, depth) => {
+    const buffer = make('Framebuffer');
+    gl.bindFramebuffer(gl.FRAMEBUFFER, buffer);
+    textures.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0));
+    if (depth) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
+    gl.drawBuffers(textures.length ? textures.map((_, i) => gl.COLOR_ATTACHMENT0 + i) : [gl.NONE]);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('Incomplete framebuffer');
+    return buffer;
+  };
+  const free = () => { for (const [kind, object] of made.splice(0)) gl['delete' + kind](object); };
+  return { make, begin, finish, link, texture, target, free };
+}
+
 export async function renderer(back, fail, overlay) {
   await fonts;
-  let canvas = null;
-  let gl = null;
-  const programs = [];
-  let basin, coral, ink, lens, water, branches, indices, mesh, coralVAO, quadVAO;
-  const ridges = [];
-  let sun, lightMap, lightTarget;
-  let fieldTarget, field, fieldW = 0, fieldH = 0;
-  let vbo = null;
-  let models, atlas, atlasTarget, still = 0, resting = 0;
-  let capacity = 0;
-  let lost = false;
-  let dead = false;
-  let type = null;
-
-  const reportLoss = () => {
-    const error = new Error('WebGL2 context lost');
-    try {
-      const result = fail(error);
-      if (result && typeof result.catch === 'function') result.catch(() => {});
-    } catch {}
-  };
+  let canvas = null, gl = null, free = null, type = null;
+  let basin, coral, ink, lens, sun, models;
+  let mesh, branches, coralVAO, quadVAO, vbo, lightTarget, fieldTarget, atlasTarget;
+  let fieldW = 1, fieldH = 1, capacity = 0;
+  let lost = false, dead = false;
 
   const onLost = () => {
     lost = true;
-    reportLoss();
+    try {
+      const result = fail(new Error('WebGL2 context lost'));
+      if (result && typeof result.catch === 'function') result.catch(() => {});
+    } catch {}
   };
-
   const destroy = () => {
     if (dead) return;
     dead = true;
     type?.destroy();
-    if (canvas && canvas.removeEventListener) canvas.removeEventListener('webglcontextlost', onLost);
-    if (gl) {
-      if (fieldTarget) gl.deleteFramebuffer(fieldTarget);
-      if (field) gl.deleteTexture(field);
-      for (const t of ridges) gl.deleteTexture(t);
-      if (atlasTarget) gl.deleteFramebuffer(atlasTarget);
-      if (atlas) gl.deleteTexture(atlas);
-      if (lightTarget) gl.deleteFramebuffer(lightTarget);
-      if (lightMap) gl.deleteTexture(lightMap);
-      if (water) gl.deleteTexture(water);
-      if (indices) gl.deleteBuffer(indices);
-      if (branches) gl.deleteBuffer(branches);
-      if (vbo) gl.deleteBuffer(vbo);
-      if (coralVAO) gl.deleteVertexArray(coralVAO);
-      if (quadVAO) gl.deleteVertexArray(quadVAO);
-      for (const p of programs) gl.deleteProgram(p);
-    }
+    canvas?.removeEventListener('webglcontextlost', onLost);
+    free?.();
     gl = mesh = null;
   };
 
@@ -159,241 +180,81 @@ export async function renderer(back, fail, overlay) {
       powerPreference: 'high-performance',
     });
     if (!gl) throw new Error('WebGL2 unavailable');
+    const kit = build(gl);
+    const { make, begin, finish, link, texture, target } = kit;
+    free = kit.free;
 
     const [vsrc, fsrc, basinSrc, coralVS, coralFS, solidSrc, ridgeSrc, noiseSrc] = await Promise.all(
       ['reef.vert', 'reef.frag', 'basin.frag', 'coral.vert', 'coral.frag', 'solid.frag', 'ridges.frag', 'noise.frag'].map(
         name => load(new URL(name, import.meta.url)).then(res => res.text())
       )
     );
-    // Start with `begin` and let the driver compile in the background; the
-    // first use of the result waits for it.
-    const begin = (vertex, fragment) => {
-      const p = gl.createProgram();
-      if (!p) throw Error('Cannot allocate shader program');
-      programs.push(p);
-      for (const [type, src] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
-        const shader = gl.createShader(type);
-        if (!shader) throw Error('Cannot allocate shader');
-        gl.shaderSource(shader, src);
-        gl.compileShader(shader);
-        gl.attachShader(p, shader);
-      }
-      gl.linkProgram(p);
-      return p;
-    };
-    const finish = p => {
-      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
-        const log = gl.getAttachedShaders(p).map(s => gl.getShaderInfoLog(s)).filter(Boolean).join('\n');
-        throw Error(log || gl.getProgramInfoLog(p) || 'Shader link failed');
-      }
-      for (const shader of gl.getAttachedShaders(p)) gl.deleteShader(shader);
-      const u = { program: p };
-      for (const key of ['Size','Buffer','Scene','Scale','Depth','Scroll','Hand','Shadow','Mode','Water','Sun','Travel','Rise','Beam','Grain','Field','Samples','Atlas','Model','Origin','Rect','Info','Ink','Relief','Rock','Noise']) {
-        u[key] = gl.getUniformLocation(p, 'u' + key);
-      }
-      return u;
-    };
-    const link = (vertex, fragment) => finish(begin(vertex, fragment));
-    basin = link(`#version 300 es
-      void main() {
-        vec2 xy = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-        gl_Position = vec4(xy * 2. - 1., 0., 1.);
-      }`, basinSrc);
+    basin = link(FULL, basinSrc);
     coral = link(coralVS, coralFS);
-    // Bake the ridges, then keep both pictures bound for the water pass.
-    const bake = link(`#version 300 es
-      void main() {
-        vec2 xy = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-        gl_Position = vec4(xy * 2. - 1., 0., 1.);
-      }`, ridgeSrc);
-    const bakeTarget = gl.createFramebuffer();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, bakeTarget);
-    for (let i = 0; i < 2; i++) {
-      const t = gl.createTexture();
-      if (!t) throw Error('Cannot allocate ridges');
-      ridges.push(t);
-      gl.activeTexture(gl.TEXTURE4 + i);
-      gl.bindTexture(gl.TEXTURE_2D, t);
-      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 4096, 256);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0);
-    }
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('Incomplete ridge framebuffer');
-    gl.viewport(0, 0, 4096, 256);
-    gl.useProgram(bake.program);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.deleteFramebuffer(bakeTarget);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.useProgram(basin.program);
-    gl.uniform1i(basin.Relief, 4);
-    gl.uniform1i(basin.Rock, 5);
-    // The random corners behind the water's noise.
-    const speckle = link(`#version 300 es
-      void main() {
-        vec2 xy = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-        gl_Position = vec4(xy * 2. - 1., 0., 1.);
-      }`, noiseSrc);
-    const noise = gl.createTexture(), noiseTarget = gl.createFramebuffer();
-    if (!noise || !noiseTarget) throw Error('Cannot allocate noise');
-    ridges.push(noise);
-    gl.activeTexture(gl.TEXTURE6);
-    gl.bindTexture(gl.TEXTURE_2D, noise);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 256, 256);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, noiseTarget);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, noise, 0);
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('Incomplete noise framebuffer');
-    gl.viewport(0, 0, 256, 256);
-    gl.useProgram(speckle.program);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.deleteFramebuffer(noiseTarget);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.useProgram(basin.program);
-    gl.uniform1i(basin.Noise, 6);
+    // Bake the ridges and the random corners behind the water's noise once.
+    // They stay bound for the water pass.
+    const bake = (source, w, h, ...textures) => {
+      const program = link(FULL, source).program;
+      target(textures);
+      gl.viewport(0, 0, w, h);
+      gl.useProgram(program);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+    bake(ridgeSrc, 4096, 256, texture(4, gl.RGBA8, 4096, 256), texture(5, gl.RGBA8, 4096, 256));
+    bake(noiseSrc, 256, 256, texture(6, gl.RGBA8, 256, 256, gl.NEAREST, gl.REPEAT));
     ink = link(vsrc, fsrc);
     // This is by far the longest shader. Compile it in a quiet moment, never
     // under a moving finger, and don't wait for it: the models appear once
     // the driver is done.
     const parallel = gl.getExtension('KHR_parallel_shader_compile');
     let pending = null, ready;
-    models = quiet => {
+    models = start => {
       if (ready !== undefined) return ready;
       if (!pending) {
-        if (quiet) pending = begin(`#version 300 es
-          void main() {
-            vec2 xy = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-            gl_Position = vec4(xy * 2. - 1., 0., 1.);
-          }`, solidSrc);
+        if (start) pending = begin(FULL, solidSrc);
         return null;
       }
       if (parallel && !gl.getProgramParameter(pending, parallel.COMPLETION_STATUS_KHR)) return null;
       try { ready = finish(pending); } catch (error) { ready = null; console.warn('Models unavailable:', error.message); }
       return ready;
     };
-    atlas = gl.createTexture();
-    atlasTarget = gl.createFramebuffer();
-    if (!atlas || !atlasTarget) throw Error('Cannot allocate model atlas');
-    gl.activeTexture(gl.TEXTURE3);
-    gl.bindTexture(gl.TEXTURE_2D, atlas);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, ATLAS, ATLAS);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, atlasTarget);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, atlas, 0);
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('Incomplete model atlas');
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.useProgram(ink.program);
-    gl.uniform1i(ink.Atlas, 3);
-    // The water is soft, so it can be drawn smaller than the screen. A
-    // Catmull-Rom filter puts it back without the blocks of a plain stretch,
-    // and the film grain is added here, one grain to a device pixel.
-    lens = link(`#version 300 es
-      void main() {
-        vec2 xy = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-        gl_Position = vec4(xy * 2. - 1., 0., 1.);
-      }`, `#version 300 es
-      precision highp float;
-      uniform sampler2D uField;
-      uniform vec2 uBuffer;
-      uniform vec2 uSize;
-      uniform float uScale;
-      out vec4 frag;
-      void main() {
-        vec2 at = gl_FragCoord.xy / (uSize * uScale) * uBuffer;
-        vec2 c = floor(at - .5) + .5, f = at - c;
-        vec2 w0 = f * (-.5 + f * (1. - .5 * f));
-        vec2 w1 = 1. + f * f * (-2.5 + 1.5 * f);
-        vec2 w2 = f * (.5 + f * (2. - 1.5 * f));
-        vec2 w3 = f * f * (-.5 + .5 * f);
-        vec2 w = w1 + w2, a = (c - 1.) / uBuffer, m = (c + w2 / w) / uBuffer, b = (c + 2.) / uBuffer;
-        vec3 sum = texture(uField, m).rgb * w.x * w.y;
-        sum += texture(uField, vec2(m.x, a.y)).rgb * w.x * w0.y;
-        sum += texture(uField, vec2(m.x, b.y)).rgb * w.x * w3.y;
-        sum += texture(uField, vec2(a.x, m.y)).rgb * w0.x * w.y;
-        sum += texture(uField, vec2(b.x, m.y)).rgb * w3.x * w.y;
-        vec3 col = clamp(sum / (w.x * w.y + w.x * (w0.y + w3.y) + w.y * (w0.x + w3.x)), 0., 1.);
-        float grain = fract(52.982 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715)))) - .5;
-        frag = vec4(clamp(col + grain * (.010 + .018 * min(1., length(col))), 0., 1.), 1.);
-      }`);
-    gl.useProgram(lens.program);
-    gl.uniform1i(lens.Field, 2);
-    // R8 height samples from the solver, updated with one 4 KiB upload.
-    water = gl.createTexture();
-    if (!water) throw Error('Cannot allocate wave field');
-    gl.bindTexture(gl.TEXTURE_2D, water);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 128, 32, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(4096).fill(128));
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.useProgram(basin.program);
-    gl.uniform1i(basin.Water, 0);
-
+    atlasTarget = target([texture(3, gl.RGBA8, 2048, 2048)]);
+    lens = link(FULL, LENS);
     // Render from the sun once when a colony is uploaded. The branches
     // carry their light coordinates through the gentle sway and parallax.
     // This avoids a second mesh pass on every phone frame.
     sun = link(coralVS, `#version 300 es
       precision highp float;
       void main() {}`);
-    lightMap = gl.createTexture();
-    lightTarget = gl.createFramebuffer();
-    if (!lightTarget || !lightMap) throw Error('Cannot allocate reef shadow map');
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, lightMap);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, 1024, 512);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const lightMap = texture(1, gl.DEPTH_COMPONENT24, 1024, 512);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, lightTarget);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, lightMap, 0);
-    gl.drawBuffers([gl.NONE]);
-    gl.readBuffer(gl.NONE);
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('Incomplete shadow framebuffer');
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.useProgram(coral.program);
-    gl.uniform1i(coral.Sun, 1);
-    gl.uniform1i(coral.Water, 0);
-    gl.uniform1i(coral.Noise, 6);
-    field = gl.createTexture();
-    fieldTarget = gl.createFramebuffer();
-    if (!field || !fieldTarget) throw Error('Cannot allocate ocean framebuffer');
-    gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, field);
+    lightTarget = target([], lightMap);
+    // The water changes size with the quality, so its storage isn't fixed.
+    const field = texture(2);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-    fieldW = fieldH = 1;
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fieldTarget);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, field, 0);
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('Incomplete ocean framebuffer');
+    fieldTarget = target([field]);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.activeTexture(gl.TEXTURE0);
+    // R8 height samples from the solver, updated with one 4 KiB upload.
+    texture(0, gl.R8, 128, 32);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 128, 32, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(4096).fill(128));
+    for (const [pass, units] of [
+      [basin, { Water: 0, Relief: 4, Rock: 5, Noise: 6 }],
+      [coral, { Water: 0, Sun: 1, Noise: 6 }],
+      [ink, { Atlas: 3 }],
+      [lens, { Field: 2 }],
+    ]) {
+      gl.useProgram(pass.program);
+      for (const name in units) gl.uniform1i(pass[name], units[name]);
+    }
 
     // Four vec4s per branch. The vertex shader sweeps a tube around
     // each pair of endpoints, and keeps the vertex indices fixed.
-    branches = gl.createBuffer();
-    coralVAO = gl.createVertexArray();
-    quadVAO = gl.createVertexArray();
-    if (!branches || !coralVAO || !quadVAO) throw Error('Cannot allocate mesh');
+    branches = make('Buffer');
+    coralVAO = make('VertexArray');
+    quadVAO = make('VertexArray');
+    vbo = make('Buffer');
     gl.bindVertexArray(coralVAO);
-    indices = gl.createBuffer();
-    if (!indices) throw Error("Cannot allocate tube indices");
     const faces = [];
     for (let ring = 0; ring < 3; ++ring) {
       for (let edge = 0; edge < 8; ++edge) {
@@ -401,7 +262,7 @@ export async function renderer(back, fail, overlay) {
         faces.push(a, b, a + 8, a + 8, b, b + 8);
       }
     }
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, make('Buffer'));
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array(faces), gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, branches);
     for (let i = 0; i < 4; ++i) {
@@ -410,8 +271,6 @@ export async function renderer(back, fail, overlay) {
       gl.vertexAttribDivisor(i, 1);
     }
     gl.bindVertexArray(quadVAO);
-    vbo = gl.createBuffer();
-    if (!vbo) throw new Error('Unable to create vertex buffer');
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
     for (const [location, size, integer, offset] of ATTRS) {
       gl.enableVertexAttribArray(location);
@@ -460,98 +319,29 @@ export async function renderer(back, fail, overlay) {
     return [kind, drawFallback, () => { terrain.remove(); dispose(); }];
   }
 
-  // Models about agents. Tracing one costs far more than drawing it, so each
-  // keeps its last picture in an atlas. A frame traces a fixed number of
-  // pixels: new models first, then changed ones, then the liveliest.
-  const slots = new Map();
-  let turn = 0, shelfX = 0, shelfY = 0, shelfH = 0;
-  const place = (w, h) => {
-    if (shelfX + w > ATLAS) { shelfX = 0; shelfY += shelfH; shelfH = 0; }
-    if (shelfY + h > ATLAS) return null;
-    const slot = { x: shelfX, y: shelfY, w, h, at: -1, sign: '', samples: 0 };
-    shelfX += w + 2;
-    shelfH = Math.max(shelfH, h + 2);
-    return slot;
-  };
-  const sculpt = (view, count, width, height, glScale, eye, travel, moving) => {
-    const found = [];
-    for (let i = 0; i < count; i++) {
-      const at = i * STRIDE;
-      if (view.getUint32(at + 32, true) === 24) found.push(at);
+  // Trace the models that Blood picked into their places in the atlas.
+  const sculpt = (tracer, plan, width, height, eye, travel) => {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, atlasTarget);
+    gl.bindVertexArray(null);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DEPTH_TEST);
+    gl.useProgram(tracer.program);
+    gl.uniform2f(tracer.Size, width, height);
+    gl.uniform4f(tracer.Scene, ...eye);
+    gl.uniform1f(tracer.Depth, travel * .24);
+    gl.uniform1i(tracer.Samples, plan.samples);
+    for (let i = 0; i < plan.count; i++) {
+      const f = plan.jobF.subarray(i * 16, i * 16 + 16), u = plan.job.subarray(i * 16, i * 16 + 16);
+      gl.viewport(u[0], u[1], u[2], u[3]);
+      gl.uniform2f(tracer.Origin, u[0], u[1]);
+      gl.uniform4f(tracer.Rect, f[4], f[5], f[6], f[7]);
+      gl.uniform4f(tracer.Info, f[8], f[9], f[10], f[11]);
+      gl.uniform2ui(tracer.Ink, u[12], u[13]);
+      gl.uniform1i(tracer.Model, u[14]);
+      gl.uniform1f(tracer.Scale, f[15]);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
-    if (!found.length) return;
-    const tracer = models(true);
-    // A moving page only traces what it has never shown, quickly. The rest
-    // waits for the finger, and rough pictures are finished then.
-    const finest = level ? 2 : 4, samples = moving ? 2 : finest;
-    turn++;
-    let jobs;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      jobs = [];
-      for (const at of found) {
-        const f = o => view.getFloat32(at + o, true), u = o => view.getUint32(at + o, true);
-        const model = u(72), id = u(76), w = f(8), h = f(12), on = f(52);
-        const scale = Math.min(glScale, (model === 20 ? 1400 : 480) / w);
-        const pw = Math.max(1, Math.round(w * scale)), ph = Math.max(1, Math.round(h * scale));
-        let slot = slots.get(id);
-        if (!slot || slot.w !== pw || slot.h !== ph) {
-          slot = place(pw, ph);
-          if (!slot) break;
-          slots.set(id, slot);
-        }
-        const sign = `${model},${u(56)},${u(60)},${on}`;
-        const rate = model === 6 ? 1 + on * 7 : model === 20 ? .05 : model === 11 || model === 2 ? 2 : .7;
-        const need = slot.at < 0 ? 1e9 : sign !== slot.sign ? 1e6
-          : slot.samples < finest ? 1e5 : (turn - slot.at) * rate;
-        jobs.push({ at, slot, scale, model, on, sign, need });
-      }
-      if (jobs.length === found.length) break;
-      // The atlas is full of old sizes. Start it again.
-      slots.clear();
-      shelfX = shelfY = shelfH = 0;
-    }
-    if (tracer) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, atlasTarget);
-      gl.bindVertexArray(null);
-      gl.disable(gl.BLEND);
-      gl.disable(gl.DEPTH_TEST);
-      gl.useProgram(tracer.program);
-      gl.uniform2f(tracer.Size, width, height);
-      gl.uniform4f(tracer.Scene, eye[0], eye[1], eye[2], eye[3]);
-      gl.uniform1f(tracer.Depth, travel * .24);
-      gl.uniform1i(tracer.Samples, samples);
-      let left = TRACE[level];
-      for (const job of [...jobs].sort((a, b) => b.need - a.need)) {
-        const { at, slot } = job, f = o => view.getFloat32(at + o, true);
-        const cost = slot.w * slot.h * samples;
-        // Objects coming into view may take three frames' worth at once.
-        const spare = job.need === 1e9 && !moving ? left + 2 * TRACE[level] : left;
-        if (moving && job.need < 1e6) break;
-        if (job.need < 2 || left < TRACE[level] && cost > spare) break;
-        left -= cost;
-        gl.viewport(slot.x, slot.y, slot.w, slot.h);
-        gl.uniform1i(tracer.Model, job.model);
-        gl.uniform2f(tracer.Origin, slot.x, slot.y);
-        gl.uniform1f(tracer.Scale, job.scale);
-        gl.uniform4f(tracer.Rect, f(0), f(4), f(8), f(12));
-        gl.uniform4f(tracer.Info, f(48), f(52), f(64), f(68));
-        gl.uniform2ui(tracer.Ink, view.getUint32(at + 56, true), view.getUint32(at + 60, true));
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-        slot.at = turn;
-        slot.sign = job.sign;
-        slot.samples = samples;
-      }
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    }
-    // Point each record at its picture, half a pixel in so that no neighbor
-    // bleeds into it. One without a picture yet is skipped.
-    for (const { at, slot } of jobs) {
-      if (slot.at < 0) { view.setUint32(at + 32, 9, true); continue; }
-      view.setFloat32(at + 48, (slot.x + .5) / ATLAS, true);
-      view.setFloat32(at + 52, (slot.y + .5) / ATLAS, true);
-      view.setFloat32(at + 64, (slot.w - 1) / ATLAS, true);
-      view.setFloat32(at + 68, (slot.h - 1) / ATLAS, true);
-    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   };
   let written = '', inkCanvas = null;
   // Text only needs drawing again when a line moved or changed.
@@ -575,22 +365,11 @@ export async function renderer(back, fail, overlay) {
     const began = performance.now();
     costs.app += began - costs.from;
 
-    // Text has its own canvas at the full density of the screen. Multisampled
-    // shapes are sharp at two pixels to a point, and very large windows stay
-    // within six million pixels.
-    const glScale = Math.min(scale, Math.max(1, Math.min(SHARP[level], Math.sqrt(6000000 / (width * height)))));
-    const cw = Math.max(1, Math.round(width * glScale));
-    const ch = Math.max(1, Math.round(height * glScale));
     // Everything is painted into two canvases. Give back the memory of the
     // host's other two.
     for (const spare of [overlay, targets.overlayInk?.canvas]) {
       if (spare && spare.width > 1) spare.width = spare.height = 1;
     }
-    if (canvas.width !== cw || canvas.height !== ch) {
-      canvas.width = cw;
-      canvas.height = ch;
-    }
-
     let phase = 0, departure = 0, yaw = 0, pitch = 0, travel = 0, scroll = 0, rise = 0, beam = 0;
     if (need && (!bytes || bytes.byteLength < need)) return false;
     if (need >= STRIDE) {
@@ -607,12 +386,17 @@ export async function renderer(back, fail, overlay) {
         scroll = rise > 0 ? 1.25 * (1 - rise) : travel;
       }
     }
-    live = frame.mode === 0 && departure >= 1;
-    still = travel === resting && !(departure > 0 && departure < 1) ? still + 1 : 0;
-    resting = travel;
-    // The models keep their size when the canvas gets lighter.
-    if (need) sculpt(new DataView(bytes.buffer, bytes.byteOffset, need), count, width, height, Math.min(2, scale), [phase, departure, yaw, pitch], travel, still < 6);
-    if (still > 24) models(true);
+    // Blood sizes the canvases, picks the models to trace and points their
+    // shapes at the finished pictures.
+    const tracer = models(false);
+    const plan = targets.ui.plan(frame, scale, TOUCH, !!tracer);
+    const { cw, ch, w, h, density } = plan;
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.width = cw;
+      canvas.height = ch;
+    }
+    if (plan.count) sculpt(tracer, plan, width, height, [phase, departure, yaw, pitch], travel);
+    if (plan.prepare) models(true);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
     if (need > capacity) {
       let size = capacity ? capacity * 2 : STRIDE * 64;
@@ -621,7 +405,7 @@ export async function renderer(back, fail, overlay) {
       capacity = size;
     }
     if (need) {
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, bytes, 0, need);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, frame.quads, 0, need);
     }
 
     gl.viewport(0, 0, cw, ch);
@@ -643,14 +427,10 @@ export async function renderer(back, fail, overlay) {
       if (frame.water?.byteLength === 4096) {
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 128, 32, gl.RED, gl.UNSIGNED_BYTE, frame.water);
       }
-      // The refraction and terrain pass has its own pixel budget. It never
-      // changes with scrolling, so the picture stays put under a finger.
-      const budget = departure > 0 && !frame.mode ? FIELD[level] : 1600000;
-      const ratio = Math.min(1, Math.sqrt(budget / (cw * ch)));
-      const w = Math.max(1, Math.round(cw * ratio)), h = Math.max(1, Math.round(ch * ratio));
-      if (ratio < 1) {
+      // The refraction and terrain pass has its own number of pixels.
+      const small = w < cw || h < ch;
+      if (small) {
         gl.activeTexture(gl.TEXTURE2);
-        gl.bindTexture(gl.TEXTURE_2D, field);
         if (w !== fieldW || h !== fieldH) {
           fieldW = w;
           fieldH = h;
@@ -661,19 +441,18 @@ export async function renderer(back, fail, overlay) {
         gl.viewport(0, 0, w, h);
       }
       gl.uniform2f(basin.Buffer, w, h);
-      gl.uniform1f(basin.Scale, glScale);
-      gl.uniform1f(basin.Grain, ratio < 1 ? 0 : 1);
+      gl.uniform1f(basin.Scale, density);
+      gl.uniform1f(basin.Grain, small ? 0 : 1);
       gl.uniform1f(basin.Mode, frame.mode);
       gl.uniform1f(basin.Travel, travel);
       gl.uniform3f(basin.Beam, (beam >> 16 & 255) / 255, (beam >> 8 & 255) / 255, (beam & 255) / 255);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      if (ratio < 1) {
+      if (small) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, cw, ch);
         gl.useProgram(lens.program);
         gl.uniform2f(lens.Buffer, w, h);
         gl.uniform2f(lens.Size, cw, ch);
-        gl.uniform1f(lens.Scale, 1);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
     }
@@ -710,14 +489,14 @@ export async function renderer(back, fail, overlay) {
     gl.bindVertexArray(quadVAO);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
     scene(ink);
-    gl.uniform1f(ink.Scale, glScale);
+    gl.uniform1f(ink.Scale, density);
     gl.uniform1f(ink.Depth, travel * .24);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, count);
 
     const page = targets.baseInk.canvas;
     if (type && !type.lost) {
       if (page.width > 1) page.width = page.height = 1;
-      type.draw(frame.runs, width, height, scale, still < 6);
+      type.draw(targets.ui, frame, width, height, scale, plan.moving);
     } else {
       const w = Math.round(width * scale), h = Math.round(height * scale);
       if (page.width !== w || page.height !== h) { page.width = w; page.height = h; written = ''; }
