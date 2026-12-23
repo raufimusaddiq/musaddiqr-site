@@ -1,0 +1,7 @@
+Package {
+    name: "reef"
+    version: "0.1.0"
+    entry: "reef.main"
+    ffi: Ffi { symbols: ["reef_*"] }
+    deps: [Dep { name: "image", source: .Blood }, Dep { name: "gpu", source: .Blood }]
+}

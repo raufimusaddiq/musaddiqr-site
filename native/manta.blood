@@ -1,0 +1,251 @@
+namespace reef
+
+@derive(Copy)
+priv struct Tip {
+    x: f64
+    y: f64
+    depth: f64
+    r: f64
+    g: f64
+    b: f64
+}
+
+priv fn clamp_light(v: f64) -> f64 {
+    std.f64.max(0.0, std.f64.min(1.0, v))
+}
+
+priv fn tone(v: f64) -> u32 {
+    (clamp_light(v) * 255.0).to_u32()
+}
+
+priv fn wing_point(u: f64, v: f64, t: f64, turn: f64, pitch: f64, radius: f64, cx: f64, cy: f64) -> Tip {
+    let a = std.f64.abs(u)
+    let beat = t * 6.0 + 6.0 * a - 2.0 * v
+    let chord = std.f64.pow(1.0 - a, 1.22)
+    let horn = (a - 0.13) * 19.0
+    let head = 0.57 - 0.43 * a + 0.19 * std.f64.exp(-horn * horn)
+    let wave = 0.25 * a * std.f64.sin(beat) + 0.06 * std.f64.sin(13.0 * a + t * 4.0) * v
+    let x = u * 1.15
+    let y = head - v * (1.08 * chord + 0.035) + wave
+    let z = 0.48 * a * std.f64.sin(beat - 1.2) + 0.23 * chord * std.f64.sin(v * 3.14159)
+    let up = y * std.f64.cos(pitch) - z * std.f64.sin(pitch)
+    let depth = y * std.f64.sin(pitch) + z * std.f64.cos(pitch)
+    let mag = radius / (1.0 - depth * 0.36)
+    let px = cx + mag * (x * std.f64.cos(turn) - up * std.f64.sin(turn))
+    let py = cy - mag * (x * std.f64.sin(turn) + up * std.f64.cos(turn))
+    let hue = 0.47 + 0.31 * std.f64.sin(11.0 * a - 5.0 * v + t * 2.0) + 0.22 * std.f64.cos(v * 12.0 + t)
+    let rib = clamp_light(std.f64.sin(a * 34.0 - v * 9.0 + 2.0 * std.f64.sin(4.0 * a + v * 6.0) + t * 2.0))
+    let gleam = std.f64.pow(std.f64.abs(2.0 * v - 1.0), 8.0) * 0.8 + 0.19 * std.f64.pow(rib, 10.0)
+    let pale = clamp_light(0.94 * std.f64.exp(-a * 7.0) + 0.17 * std.f64.cos(v * 5.0 - t + a * 6.0))
+    let shine = 0.94 + 0.17 * depth
+    let warm = clamp_light((a - 0.6) * 2.7) * 0.7
+    let r = 0.99 * shine + gleam
+    let g = ((0.26 + hue * (0.68 - 0.15 * a)) * (1.0 - pale) + 0.97 * pale) * (1.0 - warm) + 0.25 * warm + gleam
+    let b = ((0.23 + hue * (0.55 - 0.33 * a)) * (1.0 - pale) + 0.86 * pale) * (1.0 - warm) + 0.16 * warm + gleam
+    let sx = a - 0.46
+    let sy = (v - 0.42) * 0.52
+    let spot = std.f64.sqrt(sx * sx + sy * sy)
+    let cover = clamp_light((0.165 - spot) * 19.6)
+    let iris = 0.5 + 0.5 * std.f64.cos(spot * 120.0 - t * 4.0)
+    Tip {
+        x: px, y: py, depth,
+        r: r * (1.0 - cover) + cover * (0.09 + 0.07 * iris),
+        g: g * (1.0 - cover) + cover * (0.028 + 0.952 * iris),
+        b: b * (1.0 - cover) + cover * (0.18 + 0.81 * iris),
+    }
+}
+
+priv fn ray_triangle(mut out: [u32], w: u64, h: u64, a: Tip, b: Tip, c: Tip, alpha: f64) {
+    let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+    if std.f64.abs(area) < 0.000001 { return }
+    let x0 = std.f64.max(0.0, std.f64.min(a.x, std.f64.min(b.x,c.x))).to_u64()
+    let x1 = std.f64.max(0.0, std.f64.min(w.to_f64(), std.f64.max(a.x, std.f64.max(b.x,c.x)) + 1.0)).to_u64()
+    let y0 = std.f64.max(0.0, std.f64.min(a.y, std.f64.min(b.y,c.y))).to_u64()
+    let y1 = std.f64.max(0.0, std.f64.min(h.to_f64(), std.f64.max(a.y, std.f64.max(b.y,c.y)) + 1.0)).to_u64()
+    if x0 >= x1 || y0 >= y1 { return }
+    let k = 1.0 / area
+    for y in y0..y1 {
+        let dy = y.to_f64() + 0.5 - a.y
+        for x in x0..x1 {
+            let dx = x.to_f64() + 0.5 - a.x
+            let q = ((c.y - a.y) * dx - (c.x - a.x) * dy) * k
+            let s = ((b.x - a.x) * dy - (b.y - a.y) * dx) * k
+            let p = 1.0 - q - s
+            if q >= -0.000001 && p >= -0.000001 && s >= -0.000001 {
+                let i = y * w + x
+                let r = p*a.r + q*b.r + s*c.r
+                let g = p*a.g + q*b.g + s*c.g
+                let z = p*a.b + q*b.b + s*c.b
+                if alpha < 1.0 {
+                    let pixel = out[i]
+                    let back = (1.0-alpha)/255.0
+                    r = alpha*r + ((pixel >> 16) & 255).to_f64()*back
+                    g = alpha*g + ((pixel >> 8) & 255).to_f64()*back
+                    z = alpha*z + (pixel & 255).to_f64()*back
+                }
+                out[i] = (0xff000000 | (tone(r) << 16) | (tone(g) << 8) | tone(z))
+            }
+        }
+    }
+}
+
+priv fn tail_tip(i: f64, v: f64, off: f64, t: f64, turn: f64, pitch: f64, radius: f64, cx: f64, cy: f64) -> Tip {
+    let x = 0.044*i*(1.0-v)+0.29*v*std.f64.sin(v*5.0+t*4.0+i*0.34) + off*(0.017-0.014*v)
+    let y = -0.22-1.65*v+0.012*i
+    let z = 0.14*std.f64.cos(v*7.0+t*4.0)
+    let up = y * std.f64.cos(pitch) - z * std.f64.sin(pitch)
+    let depth = y * std.f64.sin(pitch) + z * std.f64.cos(pitch)
+    let mag = radius / (1.0 - depth * 0.36)
+    let px = cx + mag * (x * std.f64.cos(turn) - up * std.f64.sin(turn))
+    let py = cy - mag * (x * std.f64.sin(turn) + up * std.f64.cos(turn))
+    let glow = 0.5 + 0.5 * std.f64.cos(t*5.0-v*16.0+i*0.65)
+    Tip { x:px, y:py, depth, r:1.0, g:0.91-0.40*v+glow*0.11, b:0.74-0.38*v+glow*0.18 }
+}
+
+priv fn tail_mesh(mut out:[u32], w:u64, h:u64, t:f64, bank:f64, pitch:f64, r:f64, cx:f64, cy:f64, opacity:f64) {
+    for k in 0..5 {
+        let i = k.to_f64()-2.0
+        let left = tail_tip(i,0.0,-1.0,t,bank,pitch,r,cx,cy)
+        let right = tail_tip(i,0.0,1.0,t,bank,pitch,r,cx,cy)
+        for j in 1..=60 {
+            let v = j.to_f64()/60.0
+            let a = tail_tip(i,v,-1.0,t,bank,pitch,r,cx,cy)
+            let b = tail_tip(i,v,1.0,t,bank,pitch,r,cx,cy)
+            let strength = opacity*(1.0-v)*(0.78+0.22*std.f64.cos(t*5.0-v*16.0+i*0.65))
+            ray_triangle(mut out,w,h,left,right,a,strength)
+            ray_triangle(mut out,w,h,right,b,a,strength)
+            left = a
+            right = b
+        }
+    }
+}
+
+priv fn ray_mesh(mut output: [u32], width: u64, height: u64, phase: f64, yaw: f64, tilt: f64, leave: f64) {
+    if output.len() < width * height || width == 0 || height == 0 || width > 8192 || height > 8192 || leave >= 1.0 { return }
+    let t = phase * 6.283185 + 4.3525179
+    let bank = -0.18 + 0.15 * std.f64.sin(3.0*t) + 0.15*yaw
+    let pitch = 0.27 * std.f64.cos(t * 2.0) + tilt*0.5
+    let exit = leave*leave*(3.0-2.0*leave)
+    let r = std.f64.min(width.to_f64(),height.to_f64())*0.319*(1.0+0.45*exit)
+    let cx = width.to_f64() * (0.5 + 0.03*yaw)
+    let cy = height.to_f64() * (0.435 - 0.014*std.f64.sin(t*2.0) + 0.055*tilt - 0.85*exit)
+    wing_shadow(mut output,width,height,t,bank,pitch,r,cx,cy,1.0-leave)
+    tail_mesh(mut output,width,height,t,bank,pitch,r,cx,cy,1.0-leave)
+    let cols: u64 = 160
+    let rows: u64 = 56
+    provide { std.mem.Arena } {
+        let strip = std.slice.new(cols+1, wing_point(0.0,0.0,t,bank,pitch,r,cx,cy))
+        for j in 0..=rows {
+            let v = j.to_f64()/rows.to_f64()
+            let old = strip[0]
+            let left = strip[0]
+            for i in 0..=cols {
+                let u = 2.0*i.to_f64()/cols.to_f64() - 1.0
+                let pt = wing_point(u,v,t,bank,pitch,r,cx,cy)
+                let top = strip[i]
+                if i > 0 && j > 0 {
+                    ray_triangle(mut output,width,height,old,top,left,1.0-leave)
+                    ray_triangle(mut output,width,height,left,top,pt,1.0-leave)
+                }
+                old = top
+                left = pt
+                strip[i] = pt
+            }
+        }
+    }
+    soften_edges(mut output,width,height,cx,cy,r)
+}
+
+priv fn soften_edges(mut data:[u32],w:u64,h:u64,cx:f64,cy:f64,r:f64) {
+    let top=std.f64.max(1.0,cy-r*1.2).to_u64()
+    let bottom=std.f64.min(h.to_f64()-1.0,std.f64.max(0.0,cy+r*2.15)).to_u64()
+    let left=std.f64.max(1.0,cx-r*1.45).to_u64()
+    let right=std.f64.min(w.to_f64()-1.0,std.f64.max(0.0,cx+r*1.45)).to_u64()
+    if top>=bottom || left>=right {return}
+    provide {std.mem.Arena} {
+        let prev=std.slice.new(w,0u32)
+        let temp=std.slice.new(w,0u32)
+        for x in left..right {prev[x]=data[(top-1)*w+x]}
+        for y in top..bottom {
+            let row=y*w
+            for x in left..right {
+                let j=row+x
+                let center=data[j]
+                let a=prev[x]
+                let b=data[j+w]
+                let l=data[j-1]
+                let rr=data[j+1]
+                let mid=(center>>16)&255
+                let high=std.num.max((a>>16)&255,(b>>16)&255)
+                let low=std.num.min((a>>16)&255,(b>>16)&255)
+                let hi=std.num.max(high,std.num.max((l>>16)&255,(rr>>16)&255))
+                let lo=std.num.min(low,std.num.min((l>>16)&255,(rr>>16)&255))
+                temp[x]=center
+                if hi-lo>52 && (mid<=lo+14 || mid+14>=hi) {
+                    let avg=bilerp(bilerp(l,rr,128),bilerp(a,b,128),128)
+                    temp[x]=bilerp(center,avg,118)
+                }
+                prev[x]=center
+            }
+            for x in left..right {data[row+x]=temp[x]}
+        }
+    }
+}
+
+priv fn shadow_tri(mut out:[u32],w:u64,h:u64,a:Tip,b:Tip,c:Tip,weight:u32) {
+    let x0=std.f64.max(0.0,std.f64.min(a.x,std.f64.min(b.x,c.x))).to_u64()
+    let x1=std.f64.max(0.0,std.f64.min(w.to_f64(),std.f64.max(a.x,std.f64.max(b.x,c.x))+1.0)).to_u64()
+    if x0>=x1 {return}
+    for x in x0..x1 {
+        let v=x.to_f64()+0.5
+        let low=h.to_f64()
+        let high=0.0
+        let prev=c
+        for p in [a,b,c] {
+            if (prev.x<=v && p.x>v) || (prev.x>v && p.x<=v) {
+                let y=prev.y+(p.y-prev.y)*(v-prev.x)/(p.x-prev.x)
+                low=std.f64.min(low,y)
+                high=std.f64.max(high,y)
+            }
+            prev=p
+        }
+        let top=std.f64.max(0.0,low+0.5).to_u64()
+        let end=std.f64.min(h.to_f64(),high+0.5).to_u64()
+        if top>=end {continue}
+        for y in top..end {
+            let p=y*w+x
+            out[p]=fade(out[p],0xff00030a,weight)
+        }
+    }
+}
+
+priv fn wing_shadow(mut output:[u32],w:u64,h:u64,t:f64,bank:f64,pitch:f64,r:f64,cx:f64,cy:f64,alpha:f64) {
+    let left=wing_point(-1.0,0.0,t,bank,pitch,r,cx,cy)
+    let lower=wing_point(-1.0,1.0,t,bank,pitch,r,cx,cy)
+    for i in 1..=100 {
+        let u=i.to_f64()*0.02-1.0
+        let top=wing_point(u,0.0,t,bank,pitch,r,cx,cy)
+        let base=wing_point(u,1.0,t,bank,pitch,r,cx,cy)
+        for pass in 0..4 {
+            let z=(pass.to_f64()-1.5)*r*0.022
+            let dx=r*0.078+z
+            let dy=r*0.17-z
+            let a=Tip{x:left.x+dx,y:left.y+dy,depth:0.0,r:0.001,g:0.009,b:0.021}
+            let b=Tip{x:top.x+dx,y:top.y+dy,..a}
+            let c=Tip{x:lower.x+dx,y:lower.y+dy,..a}
+            let d=Tip{x:base.x+dx,y:base.y+dy,..a}
+            shadow_tri(mut output,w,h,a,b,c,(alpha*23.0).to_u32())
+            shadow_tri(mut output,w,h,c,b,d,(alpha*23.0).to_u32())
+        }
+        left=top
+        lower=base
+    }
+}
+
+test "light wing is symmetric without banking" {
+    let a = wing_point(0.4,0.3,0.0,0.0,0.0,100.0,0.0,0.0)
+    let b = wing_point(-0.4,0.3,0.0,0.0,0.0,100.0,0.0,0.0)
+    assert a.x == -b.x
+    assert a.y == b.y
+    assert a.g == b.g
+}

@@ -1,0 +1,230 @@
+namespace reef
+
+priv const BRASS:u32=0xffba63
+priv const BLUE:u32=0x49c6e6
+
+priv fn shine(mut c:Canvas,s:State,x:f64,y:f64,w:f64,h:f64,r:f64,color:u32) {
+    let d=0.10*h
+    let light=0.21+0.145*std.f64.sin(0.82*s.scroll)+0.031*std.f64.sin(s.phase*OCEAN_TAU)
+    let dx=(x/s.w-light)*0.19*h
+    for i in 0..5 {
+        let f=i.to_f64()/5.0
+        fill(mut c,box(x+dx-h*0.08*f,y+d*2.0-h*0.04*f,w+h*0.16*f,h+h*0.08*f),r+h*0.04*f,0x000b16,0.14)
+    }
+    fill(mut c,box(x,y+d,w,h),r,0x063345,1.0)
+    fill(mut c,box(x,y+d,w,h),r,color,0.44)
+    fill(mut c,box(x,y,w,h),r,color,1.0)
+    let n=std.num.max(2u64,h.to_u64())
+    let glint=0.28+0.22*std.f64.sin(x*0.025+s.phase*18.85)
+    for j in 0..n {
+        let v=(j.to_f64()+0.5)/n.to_f64()
+        let yy=h*v
+        let t=std.f64.max(0.0,r-std.f64.min(yy,h-yy))
+        let cut=r-std.f64.sqrt(std.f64.max(0.0,r*r-t*t))
+        let y0=std.f64.floor(y+yy)
+        if w>cut*2.0 {
+            fill(mut c,box(x+cut,y0,w-2.0*cut,1.0),0.0,0x012c4c,0.35*v*v)
+            let caustic=std.f64.max(0.0,1.0-std.f64.abs(v-glint)*23.0)
+            let spec=std.f64.max(0.0,1.0-v*7.5)
+            if caustic+spec>0.0 {
+                fill(mut c,box(x+cut,y0,w-2.0*cut,1.0),0.0,0xe4ffff,0.13*caustic+0.65*spec)
+            }
+        }
+    }
+}
+
+priv fn wire(mut c:Canvas,x:f64,y:f64,x2:f64,y2:f64,size:f64,color:u32) {
+    line(mut c,x,y+size*0.045,x2,y2+size*0.045,size*0.07,0x000a18,0.67)
+    line(mut c,x,y,x2,y2,std.f64.max(2.0,size*0.065),0x1b6479,1.0)
+    line(mut c,x,y-1.0,x2,y2-1.0,std.f64.max(1.0,size*0.022),color,1.0)
+}
+
+priv fn lens(mut c:Canvas,s:State,x:f64,y:f64,a:f64,color:u32,kind:u64) {
+    shine(mut c,s,x-a*0.5,y-a*0.5,a,a,a*0.5,color)
+    dot(mut c,x,y,a*0.421,0x052337,1.0)
+    if kind==0 {
+        dot(mut c,x,y-a*0.10,a*0.14,color,1.0)
+        fill(mut c,box(x-a*0.25,y+a*0.075,a*0.5,a*0.18),a*0.09,color,1.0)
+    } else if kind==1 {
+        line(mut c,x-a*0.25,y,x-a*0.06,y+a*0.17,a*0.077,color,1.0)
+        line(mut c,x-a*0.06,y+a*0.17,x+a*0.25,y-a*0.18,a*0.083,color,1.0)
+    } else if kind==2 {
+        text(mut c,"!",x,y+a*0.215,a*0.64,BOLD,color,1.0,1)
+    } else if kind==3 {
+        for i in 0..12 {
+            let k=i.to_f64()*OCEAN_TAU/12.0
+            let dx=std.f64.cos(k)
+            let dy=std.f64.sin(k)
+            line(mut c,x+dx*a*0.34,y+dy*a*0.34,x+dx*a*0.39,y+dy*a*0.39,a*0.025,INK,1.0)
+        }
+        let t=s.time*2.0
+        line(mut c,x,y,x+a*0.3*std.f64.sin(t),y-a*0.3*std.f64.cos(t),a*0.038,BRASS,1.0)
+        line(mut c,x,y,x-a*0.2*std.f64.sin(1.0+t/12.0),y-a*0.2*std.f64.cos(1.0+t/12.0),a*0.047,INK,1.0)
+        dot(mut c,x,y,a*0.061,CORAL,1.0)
+    } else {
+        line(mut c,x-0.13*a,y-0.23*a,x-0.13*a,y+0.23*a,a*0.043,color,1.0)
+        line(mut c,x-0.13*a,y+0.09*a,x+0.16*a,y-0.11*a,a*0.046,color,1.0)
+        for i in 0..3 {
+            let xx=if i==2 {x+0.16*a} else {x-0.13*a}
+            let yy=if i==2 {y-0.11*a} else if i==1 {y+0.23*a} else {y-0.23*a}
+            dot(mut c,xx,yy,a*0.092,color,1.0)
+            dot(mut c,xx,yy,a*0.045,DEEP,1.0)
+        }
+    }
+}
+
+priv fn glyph_model(mut c:Canvas,s:State,x:f64,y:f64,a:f64,kind:u64,color:u32,active:bool) {
+    let w=a*(1.0-0.11*std.f64.abs(s.yaw))
+    let left=x-w*0.5
+    let top=y-a*0.33
+    if kind==0 || kind==1 {
+        fill(mut c,box(x-a*0.085,y+a*0.18,a*0.17,a*0.25),2.0,color,0.75)
+        shine(mut c,s,x-w*0.32,y+a*0.38,w*0.64,a*0.085,a*0.04,0x3a89b7)
+        shine(mut c,s,left,top,w,a*0.65,a*0.085,color)
+        fill(mut c,box(left+a*0.042,top+a*0.042,w-a*0.084,a*0.566),a*0.057,0x041529,1.0)
+        for j in 0..3 {
+            dot(mut c,left+(0.12+j.to_f64()*0.065)*a,top+0.104*a,a*0.019,if j==0 {CORAL} else if j==1 {BRASS} else {AQUA},1.0)
+        }
+        text(mut c,if kind==1 {"</>"} else {">_"},x,y+a*0.118,a*0.258,BOLD,color,1.0,1)
+    } else if kind==2 {
+        shine(mut c,s,left,top,w,a*0.66,a*0.09,color)
+        for sign in [-1.0f64,1.0] {
+            line(mut c,x,y+0.042*a,x+sign*w*0.45,top+a*0.074,0.033*a,DEEP,1.0)
+            line(mut c,x+sign*w*0.16,y-0.052*a,x+sign*w*0.455,y+a*0.273,a*0.028,DEEP,1.0)
+        }
+        if active {
+            shine(mut c,s,x+0.11*w,top-a*0.178,w*0.53,a*0.318,a*0.077,INK)
+            for j in 0..3 {dot(mut c,x+(0.26+j.to_f64()*0.118)*w,top-0.026*a,a*0.031,DEEP,1.0)}
+        }
+    } else if kind==3 {
+        shine(mut c,s,left,top-0.052*a,w*0.48,a*0.25,a*0.058,color)
+        fill(mut c,box(left,top+a*0.043,w,a*0.5),a*0.045,color,0.85)
+        fill(mut c,box(left+0.05*w,top+0.10*a,0.89*w,0.34*a),a*0.046,INK,1.0)
+        shine(mut c,s,left,top+a*0.17,w,a*0.5,a*0.069,color)
+        if active {text(mut c,"</>",x,y+a*0.18,a*0.245,BOLD,INK,1.0,1)}
+    } else if kind==4 {
+        shine(mut c,s,left,top,w,a*0.66,a*0.073,INK)
+        lens(mut c,s,left+a*0.24,y,a*0.36,0x256699,4)
+        text(mut c,"PR",x+a*0.16,y-a*0.044,a*0.20,BOLD,DEEP,1.0,1)
+        text(mut c,"a1f3c9e",x+a*0.16,y+a*0.145,a*0.105,BOLD,DEEP,1.0,1)
+    } else if kind==5 {
+        shine(mut c,s,left,y+a*0.31,w,a*0.106,a*0.034,0x4185b1)
+        shine(mut c,s,left+w*0.11,y-a*0.18,a*0.16,a*0.52,a*0.04,0x247ab3)
+        let angle=if active {-1.05} else {0.0}
+        for j in 0..12 {
+            let v=j.to_f64()/12.0
+            let next=v+0.091
+            let x0=left+w*0.19
+            let y0=y-0.114*a
+            let cx=w*0.78*std.f64.cos(angle)
+            let cy=w*0.78*std.f64.sin(angle)
+            line(mut c,x0+cx*v,y0+cy*v,x0+cx*next,y0+cy*next,a*0.115,if j%2==0 {CORAL} else {INK},1.0)
+        }
+        dot(mut c,left+w*0.19,y-0.112*a,a*0.086,if active {AQUA} else {CORAL},1.0)
+    } else if kind==6 {
+        let sway=if active {a*0.09*std.f64.sin(s.time*14.0)} else {0.0}
+        dot(mut c,x,y+a*0.28,a*0.099,INK,1.0)
+        dot(mut c,x+sway,y-a*0.33,a*0.066,BRASS,1.0)
+        shine(mut c,s,x-0.27*w+sway,top,w*0.54,a*0.6,a*0.26,color)
+        shine(mut c,s,x-0.365*w+sway,y+a*0.17,w*0.73,a*0.108,a*0.048,color)
+        if active {
+            for sign in [-1.0f64,1.0] {
+                line(mut c,x+sign*w*0.37,y-a*0.14,x+sign*w*0.46,y-a*0.24,a*0.035,CORAL,1.0)
+            }
+        }
+    } else if kind==7 {
+        dot(mut c,x,y,a*0.325,color,1.0)
+        shine(mut c,s,left,y-a*0.09,w,a*0.39,a*0.18,color)
+        text(mut c,"↑",x,y+a*0.18,a*0.48,BOLD,DEEP,1.0,1)
+    } else {
+        lens(mut c,s,x,y,a*0.8,color,kind-8)
+    }
+}
+
+priv fn study_model(mut c:Canvas,s:State,i:u64,x:f64,y:f64,w:f64) {
+    let a=0.218*w
+    let l=x+0.143*w
+    let r=x+0.857*w
+    let middle=x+w*0.5
+    let p=0.5-0.5*std.f64.cos(s.time*1.15)
+    let signal_x=l+(r-l)*p
+    let ty=y+0.03*a
+    if i==1 {
+        shine(mut c,s,x+w*0.047,y-0.083*w,w*0.34,w*0.065,6.0,BLUE)
+        text(mut c,"WORKTREE",x+w*0.215,y-0.043*w,w*0.032,BOLD,DEEP,1.0,1)
+        shine(mut c,s,x+w*0.04,y-0.032*w,w*0.92,w*0.19,w*0.015,0x14516b)
+        for j in 0..4 {
+            let wave=mdl_wrap(s.time/5.4)*4.0-j.to_f64()
+            let slide=clamp01(1.0-std.f64.abs(wave-0.5)*2.0)
+            let xx=x+(0.072+0.22*j.to_f64())*w
+            let yy=y-0.007*w-slide*0.038*w
+            shine(mut c,s,xx,yy,0.185*w,0.134*w,w*0.011,if wave>=0.0 {AQUA} else {BRASS})
+            text(mut c,match j {0=>"T1",1=>"T2",2=>"T3",_=>"T4"},xx+0.081*w,yy+0.084*w,w*0.054,BOLD,DEEP,1.0,1)
+            if wave>0.5 {lens(mut c,s,xx+0.16*w,yy,w*0.069,AQUA,1)}
+        }
+        return
+    }
+    if i==5 {
+        for j in 0..3 {
+            let yy=y+(j.to_f64()-1.0)*w*0.111
+            let color=if j==0 {BLUE} else if j==1 {AQUA} else {CORAL}
+            wire(mut c,l,yy,r,yy,a*0.64,color)
+            dot(mut c,l+(r-l)*mdl_wrap(p+j.to_f64()*0.33),yy,w*0.009,INK,1.0)
+            shine(mut c,s,l-0.068*w,yy-0.038*w,0.136*w,0.076*w,4.0,color)
+            text(mut c,match j {0=>"A",1=>"B",_=>"C"},l,yy+w*0.018,w*0.046,BOLD,DEEP,1.0,1)
+            shine(mut c,s,middle-0.18*w,yy-0.04*w,w*0.36,0.08*w,6.0,0x103f58)
+            text(mut c,match j {0=>"fix/login",1=>"feat/ledger",_=>"docs/api"},middle,yy+w*0.015,w*0.045,BOLD,INK,1.0,1)
+            lens(mut c,s,r,yy,w*0.084,color,0)
+        }
+        return
+    }
+    wire(mut c,l,ty,r,ty,a,BLUE)
+    dot(mut c,signal_x,ty,w*0.008,INK,1.0)
+    if i==2 {
+        let beat=mdl_wrap(s.time/5.5)*5.0
+        glyph_model(mut c,s,l,y,a*1.18,11,BLUE,false)
+        for j in 0..4 {
+            let color=if beat<j.to_f64() {0x395a69} else if j==3 {CORAL} else {AQUA}
+            lens(mut c,s,x+w*(0.342+0.107*j.to_f64()),y,a*0.38,color,if j==3 {2} else {1})
+        }
+        glyph_model(mut c,s,r,y,a,6,if beat>3.0 {CORAL} else {BRASS},beat>3.0)
+    } else if i==4 {
+        glyph_model(mut c,s,l,y,a,4,BLUE,false)
+        glyph_model(mut c,s,middle,y+a*0.21,a,5,BLUE,p>0.3)
+        glyph_model(mut c,s,r,y,a,12,if p>0.75 {AQUA} else {BLUE},false)
+        lens(mut c,s,signal_x,ty,a*0.35,if p>0.3 {AQUA} else {CORAL},if p>0.3 {1} else {2})
+    } else {
+        glyph_model(mut c,s,l,y,a,0,BLUE,false)
+        glyph_model(mut c,s,r,y,a,if i==0 {1} else {3},if i==0 {AQUA} else {0x236cb0},true)
+        glyph_model(mut c,s,middle+(p-0.5)*w*0.32,y-a*(0.2+0.18*std.f64.sin(p*3.14159)),a*0.7,2,BRASS,i==0)
+    }
+}
+
+priv fn diagram(mut c:Canvas,s:State,x:f64,y:f64,w:f64,h:f64,count:u64,dest:u64) {
+    let span=w/count.to_f64()
+    let a=std.f64.min(span*0.59,h*0.53)
+    let cy=y+h*0.566
+    let pos=s.elapsed*dest.to_f64()
+    for i in 0..count-1 {
+        let xx=x+span*(i.to_f64()+0.5)
+        wire(mut c,xx,cy,xx+span,cy,a,if i<dest {BLUE} else {0x44617c})
+    }
+    for i in 0..count {
+        let xx=x+span*(i.to_f64()+0.5)
+        let kind:u64=match s.path {
+            0=>match i {0=>8,1=>0,2=>2,_=>1}
+            1=>match i {0=>3,1=>4,2=>5,_=>12}
+            2=>match i {0=>11,1=>0,2=>if s.broken {10} else {9},_=>6}
+            _=>match i {0=>4,1=>8,_=>7}
+        }
+        let color=if i>dest {0x315175} else if i==dest && s.broken {CORAL} else if i==dest {AQUA} else {BLUE}
+        let k=if pos>=i.to_f64() {1.0} else {0.86}
+        glyph_model(mut c,s,xx,cy,a*k,kind,color,i.to_f64()<=pos && (i!=dest || s.path==2))
+    }
+    let pulse=x+span*(0.5+pos)
+    if s.elapsed<1.0 {
+        dot(mut c,pulse,y+h*0.235,a*0.082,INK,1.0)
+    } else if s.broken && dest<count-1 {
+        text(mut c,if s.path==3 {"WAIT"} else {"STOP"},pulse,y+0.14*h,a*0.223,BOLD,CORAL,1.0,1)
+    } else {lens(mut c,s,pulse,y+h*0.18,a*0.28,if s.broken {CORAL} else {AQUA},if s.broken {2} else {1})}
+}

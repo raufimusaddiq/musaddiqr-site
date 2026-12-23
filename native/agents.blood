@@ -1,0 +1,134 @@
+namespace reef
+
+priv fn study_name(i:u64) -> str {
+    match i {
+        0 => "Agent-to-agent handoff"
+        1 => "Missions"
+        2 => "Scheduled cron jobs"
+        3 => "Delegation to a coding agent"
+        4 => "The review gate"
+        _ => "One owner per task"
+    }
+}
+
+priv fn study_copy(i:u64) -> str {
+    match i {
+        0 => "Work passes between agents with its context and chat attached, and the reply comes back in the same thread."
+        1 => "A multi-ticket job runs inside one worktree. Each ticket gets its own turn, for as long as it takes."
+        2 => "The clock runs three quiet checks, then the fourth fails and the bell rings."
+        3 => "A lead agent briefs a coding agent in its own session and working tree, then verifies the result."
+        4 => "A reviewer agent checks the exact commit on every pull request. Nothing merges until it passes."
+        _ => "Each task is assigned to exactly one agent and one branch."
+    }
+}
+
+priv fn prevention(i:u64) -> str {
+    match i {
+        0 => "Prevents work arriving as a bare sentence with the reasoning stripped off."
+        1 => "Prevents a long job dying halfway with its state only in a chat log."
+        2 => "Prevents a silent failure being found by a person weeks later."
+        3 => "Prevents an edit being accepted without checking it."
+        4 => "Prevents an unreviewed change reaching a deployed service."
+        _ => "Prevents two agents editing the same branch or file at once."
+    }
+}
+
+priv fn workflows_page(mut c:Canvas,s:State,index:u64) {
+    let count:u64=if compact(s) {1} else {2}
+    let size=std.f64.min(21.0,std.f64.max(16.0,s.w*0.013))
+    let pad=s.w*0.06
+    let cw=if count==1 {s.w*0.88} else {s.w*0.405}
+    let title_size=std.f64.min(57.0,s.w*0.071)
+    let y=s.h*0.145
+    let _=fitted(mut c,"Where agents go wrong,",pad,y,s.w*0.89,title_size,INK,0)
+    let _=fitted(mut c,"and what stops them.",pad,y+title_size*1.13,s.w*0.89,title_size,INK,0)
+    for j in 0..count {
+        let i=index*count+j
+        let x=pad+(s.w*0.475)*j.to_f64()
+        let h=std.f64.min(cw/2.7,s.h*0.28)
+        let w=h*2.7
+        let dx=x+(cw-w)*0.5
+        let ty=s.h*0.32
+        let wave=if s.reduced {0.0} else {std.f64.sin(1.4*s.time+2.5*i.to_f64())}
+        study_model(mut c,s,i,dx+10.0*s.yaw,ty+h*0.5+wave*5.0+8.0*s.tilt,w)
+        let name=study_name(i)
+        let head_size=std.f64.min(size*1.46,cw*24.0/measure(c,name,24.0,BOLD))
+        let base=ty+h+size*2.1
+        text(mut c,name,x,base,head_size,BOLD,INK,1.0,0)
+        let next=paragraph(mut c,study_copy(i),x,base+size*1.9,cw,size,INK,0)
+        let _=paragraph(mut c,prevention(i),x,next+size*0.58,cw,size,AQUA,0)
+    }
+}
+
+priv fn step_name(path:u64,i:u64) -> str {
+    match path {
+        0=> match i {0=>"Human",1=>"Agent",2=>"Handoff",_=>"Coding agent"}
+        1=> match i {0=>"Mission",1=>"Pull request",2=>"Review",_=>"Merge"}
+        2=> match i {0=>"Schedule",1=>"Agent",2=>"Check",_=>"Alert"}
+        _=> match i {0=>"Change",1=>"Approval",_=>"Deployment"}
+    }
+}
+
+priv fn outcome(path:u64,bad:bool) -> str {
+    match path {
+        0=> if bad {"The agent sent one line. The coding agent can still read the attached thread."} else {"The brief carries its original conversation. The reply comes back in the same thread."}
+        1=> if bad {"A test failed on the latest commit. The review gate stops the merge."} else {"The reviewer checked the latest commit and the tests passed. The pull request can merge."}
+        2=> if bad {"The disk is almost full. The agent sends an alert to someone who can act now."} else {"The disk has enough free space. The check finishes without sending an alert."}
+        _=> if bad {"Nobody has approved the change. Deployment stays on hold."} else {"A person approved the change. Deployment can begin."}
+    }
+}
+
+priv fn protection(path:u64) -> str {
+    match path {
+        0=>"The handoff attaches context automatically, even when the brief is short."
+        1=>"A reviewer checks the exact commit. A new commit needs a new review."
+        2=>"A scheduled check alerts a person only when something goes wrong."
+        _=>"A person has to approve deployment. Waiting longer never counts as approval."
+    }
+}
+
+priv fn walkthrough(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
+    let small=compact(s)
+    let pad=s.w*0.055
+    let w=s.w-2.0*pad
+    let base=s.h*0.136
+    let _=fitted(mut c,"Where does the work stop?",pad,base,w,s.w*0.046,INK,0)
+    let y=base+std.f64.min(80.0,s.h*0.09)
+    let sx=pad
+    for i in 0..4 {
+        let name=match i {0=>"Handoff",1=>"Review",2=>"Watch",_=>"Release"}
+        let z=if small {std.f64.min(15.0,s.w*0.036)} else {17.0}
+        let x=link(mut c,s,mut hits,20+i,name,sx,y,z,if s.path==i {CORAL} else {INK})
+        if s.path==i {line(mut c,sx,y+8.0,sx+x,y+8.0,2.0,CORAL,1.0)}
+        sx+=x+std.f64.min(32.0,w*0.047)
+    }
+    let bx=if small {pad} else {s.w-pad-200.0}
+    let by=if small {y+25.0} else {y-27.0}
+    pill(mut c,s,mut hits,24,"All good",box(bx,by,95.0,42.0),if s.broken {0x96b3bd} else {AQUA})
+    pill(mut c,s,mut hits,25,"Break it",box(bx+102.0,by,95.0,42.0),if s.broken {CORAL} else {0x96b3bd})
+    let top=by+62.0
+    let height=std.f64.min(s.h*0.27,w/3.6)
+    let width=height*3.6
+    let start=(s.w-width)*0.5
+    let count:u64=if s.path==3 {3} else {4}
+    let dest=if s.path==1 && s.broken {2} else if s.path==2 && !s.broken {2} else if s.path==3 && s.broken {1} else {count-1}
+    let col=width/count.to_f64()
+    diagram(mut c,s,start,top,width,height,count,dest)
+    let sy=top+height+8.0
+    for i in 0..count {
+        let label=step_name(s.path,i)
+        let fs=std.f64.min(if small {13.0} else {17.0},(col-2.0)*15.0/measure(c,label,15.0,BOLD))
+        let color=if i>dest {0x89a8af} else if i==dest && s.broken {CORAL} else {AQUA}
+        text(mut c,label,start+col*(0.5+i.to_f64()),sy,fs,BOLD,color,1.0,1)
+    }
+    let fs=if small {16.0} else {std.f64.min(20.0,s.w*0.013+3.5)}
+    let cw=if small {w} else {w*0.47}
+    let y1=sy+std.f64.min(63.0,s.h*0.066)
+    text(mut c,"What happened",pad,y1,fs*1.18,BOLD,AQUA,1.0,0)
+    let y2=paragraph(mut c,outcome(s.path,s.broken),pad,y1+fs*1.77,cw,fs,INK,0)
+    let x=if small {pad} else {pad+w-cw}
+    let y3=if small {y2+fs*1.25} else {y1}
+    text(mut c,"What protects the work",x,y3,fs*1.18,BOLD,AQUA,1.0,0)
+    let y4=paragraph(mut c,protection(s.path),x,y3+fs*1.77,cw,fs,INK,0)
+    text(mut c,"Illustrative workflow, not live data.",pad,std.f64.max(y2,y4)+fs,14.0,BODY,0xc3d4d4,1.0,0)
+}

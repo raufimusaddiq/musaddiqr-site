@@ -1,0 +1,378 @@
+namespace reef
+
+@derive(Copy)
+priv struct Box {
+    x: f64 = 0.0
+    y: f64 = 0.0
+    w: f64 = 0.0
+    h: f64 = 0.0
+}
+
+@derive(Copy)
+priv struct Hit {
+    area: Box = Box {}
+    action: u64 = 0
+}
+priv const DISPLAY: u64 = 0
+priv const BODY: u64 = 1
+priv const BOLD: u64 = 2
+
+priv struct Level {
+    w:u64
+    h:u64
+    px:Vec<u32>
+}
+
+priv struct Bitmap {
+    w:u64
+    h:u64
+    levels:Vec<Level>
+}
+
+priv fn shrink(src:Level) -> Level {
+    let w=src.w/2
+    let h=src.h/2
+    let px=Vec.with_capacity<u32>(w*h)
+    let v=src.px.view_of()
+    for y in 0..h {
+        for x in 0..w {
+            let i=(y*src.w+x)*2
+            let j=i+src.w
+            let p=bilerp(v[i],v[i+1],128)
+            let q=bilerp(v[j],v[j+1],128)
+            px.push(bilerp(p,q,128))
+        }
+    }
+    Level{w,h,px:move px}
+}
+
+priv fn bitmap(first:u64,second:u64,move px:Vec<u32>,id:u64) -> Bitmap {
+    let levels:Vec<Level>=[]
+    levels.push(Level{w:first,h:second,px:move px})
+    let count:u64=if id<7 {1} else {5}
+    while levels.len()<count {
+        let index=levels.len()-1
+        if levels[index].w<12 || levels[index].h<12 {break}
+        let next=shrink(levels[index])
+        levels.push(move next)
+    }
+    Bitmap{w:first,h:second,levels:move levels}
+}
+priv struct Transform {
+    xx: f64 = 1.0
+    xy: f64 = 0.0
+    yx: f64 = 0.0
+    yy: f64 = 1.0
+    x: f64 = 0.0
+    y: f64 = 0.0
+    clip: Box
+    radius: f64 = 0.0
+}
+
+priv struct Canvas {
+    w: u64
+    h: u64
+    tx: Transform
+    stack: Vec<Transform>
+    buf: Vec<u32>
+    images: Vec<Bitmap>
+    fonts: Vec<Font>
+}
+
+priv fn canvas(w:u64,h:u64) -> Canvas {
+    Canvas { w,h,tx:Transform { clip:box(0.0,0.0,w.to_f64(),h.to_f64()) },stack:Vec.with_capacity<Transform>(12),buf:Vec.filled<u32>(w*h,0),images:[],fonts:[] }
+}
+
+priv fn resize(mut c:Canvas,w:u64,h:u64) {
+    c.w=w
+    c.h=h
+    c.buf=Vec.filled<u32>(w*h,0)
+    c.tx=Transform { clip:box(0.0,0.0,w.to_f64(),h.to_f64()) }
+}
+
+priv fn save_png(c:Canvas,path:str) -> bool needs {std.sys.Fs} {
+    let data=std.bytes.Bytes.with_capacity(c.w*c.h*4)
+    for b in c.buf {
+        data.push_u32_le(0xff000000|((b & 255)<<16)|(b&0xff00)|((b>>16)&255))
+    }
+    let frame=image.Image{w:c.w.to_u32(),h:c.h.to_u32(),pixels:std.bytes.Bytes.into_vec(move data)}
+    let png=image.png_encode(frame) ?? {return false}
+    std.sys.Fs.write(path,png) ?? {return false}
+    true
+}
+
+priv fn paint_ray(mut c:Canvas,s:State,dep:f64) {
+    let w=c.w
+    let h=c.h
+    let data=c.buf.slice_mut(0,w*h)
+    ray_mesh(mut data,w,h,s.phase,s.yaw,s.tilt,dep)
+}
+
+priv fn save(mut c:Canvas) {c.stack.push(c.tx.clone())}
+priv fn restore(mut c:Canvas) {c.tx=c.stack.pop() ?? c.tx.clone()}
+
+priv fn translate(mut c:Canvas,x:f64,y:f64) {
+    c.tx.x+=x*c.tx.xx+y*c.tx.xy
+    c.tx.y+=x*c.tx.yx+y*c.tx.yy
+}
+
+priv fn scale(mut c:Canvas,x:f64,y:f64) {
+    c.tx.xx*=x
+    c.tx.yx*=x
+    c.tx.xy*=y
+    c.tx.yy*=y
+}
+
+priv fn rotate(mut c:Canvas,a:f64) {
+    let co=std.f64.cos(a)
+    let si=std.f64.sin(a)
+    let t=c.tx.clone()
+    c.tx.xx=t.xx*co+t.xy*si
+    c.tx.xy=t.xy*co-t.xx*si
+    c.tx.yx=t.yx*co+t.yy*si
+    c.tx.yy=t.yy*co-t.yx*si
+}
+
+priv fn bounds(t:Transform,b:Box) -> Box {
+    let x=t.x+b.x*t.xx+b.y*t.xy
+    let y=t.y+b.x*t.yx+b.y*t.yy
+    let w=b.w*t.xx
+    let h=b.h*t.yy
+    let a=b.h*t.xy
+    let k=b.w*t.yx
+    box(x+std.f64.min(w,0.0)+std.f64.min(a,0.0),y+std.f64.min(h,0.0)+std.f64.min(k,0.0),std.f64.abs(w)+std.f64.abs(a),std.f64.abs(h)+std.f64.abs(k))
+}
+
+priv fn intersect(a:Box,b:Box) -> Box {
+    let x=std.f64.max(a.x,b.x)
+    let y=std.f64.max(a.y,b.y)
+    box(x,y,std.f64.min(a.x+a.w,b.x+b.w)-x,std.f64.min(a.y+a.h,b.y+b.h)-y)
+}
+
+priv fn begin_clip(mut c:Canvas,b:Box,radius:f64) {
+    save(mut c)
+    c.tx.clip=intersect(c.tx.clip,bounds(c.tx,b))
+    c.tx.radius=radius
+}
+
+priv fn end_clip(mut c:Canvas) {restore(mut c)}
+
+@inline(always) @overflow(wrap)
+priv fn fade(dst:u32,src:u32,a:u32) -> u32 {
+    if a>=255 {return src}
+    let b=256-a
+    let rb=(((dst&0xff00ff)*b+(src&0xff00ff)*a)>>8)&0xff00ff
+    let g=(((dst&0xff00)*b+(src&0xff00)*a)>>8)&0xff00
+    0xff000000|rb|g
+}
+
+@inline
+priv fn inside(b:Box,rad:f64,x:f64,y:f64) -> bool {
+    let dx=std.f64.max(0.0,std.f64.max(b.x+rad-x,x-(b.x+b.w-rad)))
+    let dy=std.f64.max(0.0,std.f64.max(b.y+rad-y,y-(b.y+b.h-rad)))
+    dx*dx+dy*dy<=rad*rad
+}
+
+priv fn fill(mut c:Canvas,b:Box,radius:f64,rgb:u32,alpha:f64) {
+    let pos=bounds(c.tx,b)
+    let r=intersect(pos,c.tx.clip)
+    if r.w<=0.0 || r.h<=0.0 || alpha<=0.0 {return}
+    let x0=r.x.to_u64()
+    let x1=std.num.min(c.w,(r.x+r.w).to_u64())
+    let y0=r.y.to_u64()
+    let y1=std.num.min(c.h,(r.y+r.h).to_u64())
+    let rad=std.f64.min(radius,0.5*std.f64.min(pos.w,pos.h))
+    let level=(clamp01(alpha)*255.0+0.5).to_u32()
+    let ink=rgb|0xff000000
+    let w=c.w
+    let dst=c.buf.slice_mut(0,w*c.h)
+    for y in y0..y1 {
+        let row=y*w
+        let left=x0
+        let right=x1
+        if rad>0.0 {
+            let cy=y.to_f64()+0.5
+            let dy=std.f64.max(pos.y+rad-cy,cy-(pos.y+pos.h-rad))
+            if dy>0.0 {
+                let q=rad-std.f64.sqrt(std.f64.max(0.0,rad*rad-dy*dy))
+                left=std.num.max(left,std.f64.max(pos.x+q+0.999999,0.0).to_u64())
+                right=std.num.min(right,std.f64.max(pos.x+pos.w-q,0.0).to_u64())
+            }
+        }
+        if right<=left {continue}
+        if rad>0.0 && (y.to_f64()+0.5<pos.y+rad || y.to_f64()+0.5>pos.y+pos.h-rad) {
+            let dy=std.f64.max(0.0,std.f64.max(pos.y+rad-y.to_f64()-0.5,y.to_f64()+0.5-pos.y-pos.h+rad))
+            let cut=rad-std.f64.sqrt(std.f64.max(0.0,rad*rad-dy*dy))
+            let l=std.f64.max(0.0,pos.x+cut)
+            let r0=std.f64.min(w.to_f64(),pos.x+pos.w-cut)
+            if l<r0 {
+                let outer=l.to_u64()
+                if outer<left && outer>=x0 {dst[row+outer]=fade(dst[row+outer],ink,((left.to_f64()-l)*level.to_f64()).to_u32_sat())}
+                if right<x1 && r0>right.to_f64() {dst[row+right]=fade(dst[row+right],ink,((r0-right.to_f64())*level.to_f64()).to_u32_sat())}
+            }
+        }
+        if level>=255 {
+            for x in left..right {dst[row+x]=ink}
+        } else {
+            for x in left..right {dst[row+x]=fade(dst[row+x],ink,level)}
+        }
+    }
+}
+
+priv fn dot(mut c:Canvas,x:f64,y:f64,r:f64,rgb:u32,alpha:f64) {
+    fill(mut c,box(x-r,y-r,2.0*r,2.0*r),r,rgb,alpha)
+}
+
+priv fn line(mut c:Canvas,x:f64,y:f64,xx:f64,yy:f64,weight:f64,rgb:u32,alpha:f64) {
+    let a=x*c.tx.xx+y*c.tx.xy+c.tx.x
+    let b=x*c.tx.yx+y*c.tx.yy+c.tx.y
+    let dx=(xx-x)*c.tx.xx+(yy-y)*c.tx.xy
+    let dy=(xx-x)*c.tx.yx+(yy-y)*c.tx.yy
+    let w=c.w
+    let h=c.h
+    let radius=weight*0.5
+    let span=std.f64.sqrt(dx*dx+dy*dy)
+    if span<0.01 {return}
+    let pad=radius+1.0
+    let left=std.f64.max(0.0,a+std.f64.min(dx,0.0)-pad).to_u64()
+    let right=std.f64.max(0.0,std.f64.min(w.to_f64(),a+std.f64.max(dx,0.0)+pad)).to_u64()
+    let top=std.f64.max(0.0,b+std.f64.min(dy,0.0)-pad).to_u64()
+    let bottom=std.f64.max(0.0,std.f64.min(h.to_f64(),b+std.f64.max(dy,0.0)+pad)).to_u64()
+    if right<=left || bottom<=top {return}
+    let dst=c.buf.slice_mut(0,w*h)
+    let inv=1.0/span
+    for py in top..bottom {
+        let ey=py.to_f64()+0.5-b
+        for px in left..right {
+            let ex=px.to_f64()+0.5-a
+            let dist=std.f64.abs(dx*ey-dy*ex)*inv
+            if dist>=radius+0.5 {continue}
+            let along=(dx*ex+dy*ey)*inv
+            let cover=clamp01(radius+0.5-dist)*clamp01(along+0.5)*clamp01(span-along+0.5)
+            let pos=py*w+px
+            dst[pos]=fade(dst[pos],rgb|0xff000000,(cover*alpha*255.0).to_u32())
+        }
+    }
+}
+
+priv fn image_w(c:Canvas,id:u64) -> f64 { c.images[id].w.to_f64() }
+priv fn image_h(c:Canvas,id:u64) -> f64 { c.images[id].h.to_f64() }
+
+@inline(always) @overflow(wrap)
+priv fn bilerp(a:u32,b:u32,f:u32) -> u32 {
+    let k=256-f
+    let low=(((a&0xff00ff)*k+(b&0xff00ff)*f)>>8)&0xff00ff
+    let high=((((a>>8)&0xff00ff)*k+((b>>8)&0xff00ff)*f))&0xff00ff00
+    high|low
+}
+
+priv fn blit(mut dst:[u32],pitch:u64,src:Level,t:Transform,b:Box,opacity:f64) {
+    let rect=intersect(bounds(t,b),t.clip)
+    if rect.w<=0.0 || rect.h<=0.0 {return}
+    let x0=rect.x.to_u64()
+    let x1=std.num.min(pitch,(rect.x+rect.w).to_u64())
+    let y0=rect.y.to_u64()
+    let y1=std.num.min(dst.len()/pitch,(rect.y+rect.h).to_u64())
+    let det=t.xx*t.yy-t.xy*t.yx
+    if std.f64.abs(det)<0.000001 {return}
+    let fx=src.w.to_f64()/b.w
+    let fy=src.h.to_f64()/b.h
+    let du=std.f64.round(t.yy*fx/det*65536.0).to_i64()
+    let dv=std.f64.round(-t.yx*fy/det*65536.0).to_i64()
+    let alpha=(256.0*clamp01(opacity)).to_u32()
+    let pixels=src.px.view_of()
+    let umax=src.w.to_i64()*65536
+    let vmax=src.h.to_i64()*65536
+    for y in y0..y1 {
+        let dx=x0.to_f64()+0.5-t.x
+        let dy=y.to_f64()+0.5-t.y
+        let u=((dx*t.yy-dy*t.xy)*fx/det-b.x*fx)*65536.0
+        let v=((dy*t.xx-dx*t.yx)*fy/det-b.y*fy)*65536.0
+        let a=u.to_i64()
+        let k=v.to_i64()
+        let row=y*pitch
+        for x in x0..x1 {
+            let xx=a
+            let yy=k
+            a+=du
+            k+=dv
+            if xx<0 || xx>=umax || yy<0 || yy>=vmax {continue}
+            if t.radius>0.0 && !inside(t.clip,t.radius,x.to_f64(),y.to_f64()) {continue}
+            let qx=std.num.max(0i64,xx-32768).to_u64()
+            let qy=std.num.max(0i64,yy-32768).to_u64()
+            let sx=qx>>16
+            let sy=qy>>16
+            let sx2=std.num.min(sx+1,src.w-1)
+            let sy2=std.num.min(sy+1,src.h-1)
+            let h=((qx>>8)&255).to_u32()
+            let l=((qy>>8)&255).to_u32()
+            let p=bilerp(pixels[sy*src.w+sx],pixels[sy*src.w+sx2],h)
+            let q=bilerp(pixels[sy2*src.w+sx],pixels[sy2*src.w+sx2],h)
+            let ink=bilerp(p,q,l)
+            let factor=((ink>>24)*alpha)>>8
+            if factor>0 {dst[row+x]=fade(dst[row+x],ink,factor)}
+        }
+    }
+}
+
+@derive(Copy)
+priv struct SpanSample {
+    left:u64 = 0
+    right:u64 = 0
+    frac:u32 = 0
+}
+
+priv fn planar(mut dst:[u32],pitch:u64,src:Level,b:Box,alpha:u32,rect:Box) {
+    let x0=rect.x.to_u64()
+    let x1=std.num.min(pitch,(rect.x+rect.w).to_u64())
+    let y0=rect.y.to_u64()
+    let y1=std.num.min(dst.len()/pitch,(rect.y+rect.h).to_u64())
+    if x1<=x0 || y1<=y0 {return}
+    let fx=src.w.to_f64()/b.w
+    let fy=src.h.to_f64()/b.h
+    let pixels=src.px.view_of()
+    provide {std.mem.Arena} {
+        let axis=std.slice.new(x1-x0,SpanSample{})
+        for x in x0..x1 {
+            let sx=std.f64.max(0.0,std.f64.min(src.w.to_f64()-1.0,(x.to_f64()+0.5-b.x)*fx-0.5))
+            let left=sx.to_u64()
+            axis[x-x0]=SpanSample{left,right:std.num.min(left+1,src.w-1),frac:((sx-left.to_f64())*256.0).to_u32()}
+        }
+        for y in y0..y1 {
+            let sy=std.f64.max(0.0,std.f64.min(src.h.to_f64()-1.0,(y.to_f64()+0.5-b.y)*fy-0.5))
+            let top=sy.to_u64()
+            let f=((sy-top.to_f64())*256.0).to_u32()
+            let i=top*src.w
+            let j=std.num.min(top+1,src.h-1)*src.w
+            let row=y*pitch+x0
+            for x in 0..axis.len() {
+                let point=axis[x]
+                let a=bilerp(pixels[i+point.left],pixels[i+point.right],point.frac)
+                let btm=bilerp(pixels[j+point.left],pixels[j+point.right],point.frac)
+                let q=bilerp(a,btm,f)
+                if alpha>=255 {dst[row+x]=q} else {dst[row+x]=fade(dst[row+x],q,alpha)}
+            }
+        }
+    }
+}
+priv fn picture(mut c:Canvas,id:u64,b:Box,opacity:f64) {
+    if b.w<=0.0 || b.h<=0.0 || opacity<=0.0 {return}
+    let span=bounds(c.tx,b)
+    let level:u64=0
+    while level+1<c.images[id].levels.len() && c.images[id].levels[level].w.to_f64()>span.w*1.78 && c.images[id].levels[level].h.to_f64()>span.h*1.78 {
+        level+=1
+    }
+    let count=c.buf.len()
+    let dst=c.buf.slice_mut(0,count)
+    if id<=6 && c.tx.xy==0.0 && c.tx.yx==0.0 && c.tx.xx>0.0 && c.tx.yy>0.0 {
+        planar(mut dst,c.w,c.images[id].levels[level],span,(clamp01(opacity)*255.0).to_u32(),intersect(span,c.tx.clip))
+    } else {
+        blit(mut dst,c.w,c.images[id].levels[level],c.tx,b,opacity)
+    }
+}
+priv fn crop_image(mut c:Canvas,id:u64,b:Box,opacity:f64) {
+    let k=std.f64.max(b.w/image_w(c,id),b.h/image_h(c,id))
+    let w=image_w(c,id)*k
+    let h=image_h(c,id)*k
+    picture(mut c,id,box(b.x+(b.w-w)*0.5,b.y+(b.h-h)*0.5,w,h),opacity)
+}

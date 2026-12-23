@@ -1,0 +1,168 @@
+namespace reef
+
+priv struct Session {
+    c:Canvas
+    s:State
+    hits:Vec<Hit>
+}
+
+priv fn texture_file(i:u64) -> str {
+    if i==37 {return "assets/display.ttf"}
+    if i==38 {return "assets/body.ttf"}
+    if i==39 {return "assets/bold.ttf"}
+    if i==2 || (i>=20 && i<=33) {return ""}
+    "assets/$i.png"
+}
+
+priv fn load_texture(mut c:Canvas,i:u64,bytes:[u8]) -> bool {
+    if i>=37 {
+        let .Some(font)=load_font(bytes,if i==37 {128} else {64}) else {return false}
+        c.fonts.push(move font)
+    } else if i==2 || (i>=20 && i<=33) {
+        c.images.push(Bitmap{w:0,h:0,levels:[]})
+    } else {
+        let im=image.png_decode(bytes,image.Caps{max_pixels:4000000},.Libpng) ?? {return false}
+        let w=im.w.to_u64()
+        let h=im.h.to_u64()
+        let px=Vec.with_capacity<u32>(w*h)
+        for j in 0..w*h {
+            let a=std.bytes.load_u32_le(im.pixels,j*4)
+            px.push((a & 0xff00ff00) | ((a & 255)<<16) | ((a>>16)&255))
+        }
+        c.images.push(bitmap(w,h,move px,i))
+    }
+    true
+}
+
+priv fn read_asset(i:u64) -> Vec<u8> needs {std.sys.Fs} fails {std.sys.IoError} {
+    let path=texture_file(i)
+    if path.is_empty() {return []}
+    std.sys.Fs.read(path)?
+}
+
+priv fn pack_assets(path:str) needs {std.sys.Fs} fails {std.sys.IoError} {
+    let bytes=std.bytes.Bytes.new()
+    bytes.push_str("REEF")
+    for i in 0..40 {
+        let data=read_asset(i)?
+        bytes.push_u32_le(data.len().to_u32())
+        bytes.push_bytes(data)
+    }
+    std.sys.Fs.write(path,std.bytes.Bytes.into_vec(move bytes))?
+}
+
+priv fn load_art(mut c:Canvas) -> bool needs {std.sys.Fs} {
+    for i in 0..40 {
+        let data=read_asset(i) ?? {return false}
+        if !load_texture(mut c,i,data) {return false}
+    }
+    true
+}
+
+@export("reef_stride")
+pub fn reef_stride(w:u32,aligned:u32) -> u32 {
+    if w==0 || w>4096 {return 0}
+    let .Some(shape)=gpu.RowLayout.new(w,1,4,if aligned==1 {gpu.WEBGPU_ROW_ALIGN} else {4}) else {return 0}
+    shape.aligned_bpr_u32() ?? 0
+}
+
+@export("reef_open")
+pub fn reef_open(w:u32,h:u32,art:[u8]) -> u64 {
+    if w<320 || h<380 || w>4096 || h>4096 || art.len()<164 || std.bytes.load_u32_be(art,0)!=0x52454546 {return 0}
+    let c=canvas(w.to_u64(),h.to_u64())
+    let p:u64=4
+    for i in 0..40 {
+        if p+4>art.len() {return 0}
+        let size=std.bytes.load_u32_le(art,p).to_u64()
+        p+=4
+        if p+size>art.len() || size>16777216 {return 0}
+        if !load_texture(mut c,i,art[p..p+size]) {return 0}
+        p+=size
+    }
+    let s=State{w:w.to_f64(),h:h.to_f64()}
+    std.hot.box_new(Session{c:move c,s,hits:Vec.with_capacity<Hit>(32)})
+}
+
+@export("reef_scene")
+pub fn reef_scene(handle:u64,pos:f64,t:f64,path:u32,bad:u32) -> u32 {
+    let .Some(session)=std.hot.try_box_take<Session>(handle) else {return 0}
+    let valid=std.f64.is_finite(pos) && std.f64.is_finite(t) && t>=0.0 && t<1000000.0 && pos>=-1.0 && pos<=last_page(session.s) && path<4
+    if valid {
+        let y=std.f64.max(0.0,pos)
+        session.s=State{
+            w:session.s.w,h:session.s.h,target:y,scroll:y,opening:pos<0.0,
+            leave:if pos<0.0 {0.0} else {1.0},time:t,phase:mdl_wrap(0.065+t/35.0),
+            path:path.to_u64(),broken:bad!=0,elapsed:1.0
+        }
+        step(mut session.s,0.0)
+    }
+    std.hot.box_put(handle,move session)
+    if valid {1} else {0}
+}
+
+@export("reef_event")
+pub fn reef_event(handle:u64,kind:u32,a:f64,b:f64) -> u32 {
+    if !std.f64.is_finite(a) || !std.f64.is_finite(b) {return 0}
+    let .Some(item)=std.hot.try_box_take<Session>(handle) else {return 0}
+    let id:u64=0
+    match kind {
+        1 => pointer(mut item.s,a,b)
+        2 => {if item.s.modal==0 && !item.s.sonar {scroll_by(mut item.s,a)}}
+        3 => {
+            pointer(mut item.s,a,b)
+            id=hit(item.hits,a,b)
+            if id==40 {seek_tide(mut item.s,item.hits,a)}
+        }
+        4 => id=key(mut item.s,a.to_i32_sat())
+        5 => item.s.drag=false
+        6 => id=std.f64.max(0.0,std.f64.min(a,100.0)).to_u64()
+        7 => {
+            if a>=320.0 && b>=380.0 && a<=4096.0 && b<=4096.0 {
+                resize(mut item.c,a.to_u64(),b.to_u64())
+                item.s.w=item.c.w.to_f64()
+                item.s.h=item.c.h.to_f64()
+            }
+        }
+        _ => ()
+    }
+    if id>=2 && id<=6 && item.s.opening {action(mut item.s,1)}
+    if id!=0 {action(mut item.s,id)}
+    std.hot.box_put(handle,move item)
+    id.to_u32()
+}
+
+@export("reef_frame")
+pub fn reef_frame(handle:u64,dt:f64,aligned:u32,mut out:[u8]) -> u32 {
+    let .Some(session)=std.hot.try_box_take<Session>(handle) else {return 0}
+    let w=session.c.w
+    let h=session.c.h
+    let stride=reef_stride(w.to_u32(),aligned).to_u64()
+    let n=stride*h
+    if n>out.len() || stride==0 {
+        std.hot.box_put(handle,move session)
+        return 0
+    }
+    if session.s.modal==0 {step(mut session.s,dt)} else {session.s.toast=std.f64.max(0.0,session.s.toast-dt)}
+    draw(mut session.c,session.s,mut session.hits)
+    let px=session.c.buf.view_of()
+    for y in 0..h {
+        for x in 0..w {
+            let b=px[y*w+x]
+            std.bytes.store_u32_le_slice(mut out,y*stride+x*4,0xff000000|((b&255)<<16)|(b&0xff00)|((b>>16)&255))
+        }
+    }
+    std.hot.box_put(handle,move session)
+    n.to_u32()
+}
+
+@export("reef_close")
+pub fn reef_close(handle:u64) -> u32 {
+    if std.hot.try_box_drop<Session>(handle) {1} else {0}
+}
+
+test "WebGPU and tight RGB upload stride" {
+    assert reef_stride(390,0)==1560
+    assert reef_stride(390,1)==1792
+    assert reef_stride(1280,1)==5120
+    assert reef_stride(8192,1)==0
+}

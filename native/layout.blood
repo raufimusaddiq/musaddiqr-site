@@ -1,0 +1,224 @@
+namespace reef
+
+priv const INK: u32 = 0xedfff8
+priv const AQUA: u32 = 0x7eeccc
+priv const CORAL: u32 = 0xff906c
+priv const DEEP: u32 = 0x041927
+
+priv fn over(s: State, b: Box) -> bool {
+    let x=(s.mx+0.5)*s.w
+    let y=(s.my+0.5)*s.h
+    x>=b.x && x<b.x+b.w && y>=b.y && y<b.y+b.h
+}
+
+priv fn link(mut c:Canvas,s:State,mut hits:Vec<Hit>,id:u64,label:str,x:f64,y:f64,size:f64,rgb:u32) -> f64 {
+    let w=measure(c,label,size,BOLD)
+    let b=box(x-4.0,y-size-9.0,w+8.0,size+23.0)
+    hits.push(Hit {area:b,action:id})
+    text(mut c,label,x,y,size,BOLD,if over(s,b) {CORAL} else {rgb},1.0,0)
+    w
+}
+
+priv fn pill(mut c:Canvas,s:State,mut hits:Vec<Hit>,id:u64,label:str,b:Box,rgb:u32) {
+    let hover=over(s,b)
+    fill(mut c,b,b.h*0.5,if hover {INK} else {rgb},1.0)
+    let fs=std.f64.min(17.0,std.f64.min(b.h*0.36,16.0*(b.w-14.0)/std.f64.max(1.0,measure(c,label,16.0,BOLD))))
+    text(mut c,label,b.x+b.w*0.5,b.y+b.h*0.5+fs*0.35,fs,BOLD,DEEP,1.0,1)
+    hits.push(Hit {area:b,action:id})
+}
+
+priv fn paragraph(mut c:Canvas,copy:str,x:f64,y:f64,w:f64,size:f64,rgb:u32,align:u64) -> f64 {
+    let cursor=y
+    let offset: u64=0
+    let start: u64=0
+    let end: u64=0
+    while offset<copy.len() {
+        let stop=copy.find_from(" ",offset) ?? copy.len()
+        if end>start && measure(c,copy[start..stop],size,BODY)>w {
+            text(mut c,copy[start..end],x,cursor,size,BODY,rgb,1.0,align)
+            cursor+=size*1.38
+            start=offset
+        }
+        end=stop
+        offset=stop+1
+    }
+    if end>start {
+        text(mut c,copy[start..end],x,cursor,size,BODY,rgb,1.0,align)
+        cursor+=size*1.38
+    }
+    cursor
+}
+
+priv fn fitted(mut c:Canvas,label:str,x:f64,y:f64,w:f64,size:f64,rgb:u32,align:u64) -> f64 {
+    let actual=std.f64.min(size,size*w/std.f64.max(1.0,measure(c,label,size,DISPLAY)))
+    text(mut c,label,x,y,actual,DISPLAY,rgb,1.0,align)
+    actual
+}
+
+priv fn title(mut c:Canvas,label:str,x:f64,y:f64,w:f64,size:f64) {
+    let _=fitted(mut c,label,x,y,w,size,INK,1)
+}
+
+priv fn header(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
+    let narrow=compact(s)
+    let m=std.f64.max(16.0,s.w*0.05)
+    let y=std.f64.max(36.0,s.h*0.064)
+    let fs=if narrow {14.0} else {16.0}
+    let icon=if narrow {36.0} else {45.0}
+    picture(mut c,34,box(m-3.0,y-icon*0.58,icon,icon),1.0)
+    hits.push(Hit {area:box(m-5.0,y-25.0,icon+6.0,50.0),action:2})
+    if !narrow {
+        let _=link(mut c,s,mut hits,2,"Musaddiq.",m+icon+9.0,y+5.0,23.0,INK)
+    }
+    let x=s.w-m
+    for i in 0..4 {
+        let name=match i {0=>"Contact",1=>"About",2=>"Agents",_=>"Work"}
+        x-=measure(c,name,fs,BOLD)
+        let _=link(mut c,s,mut hits,6-i,name,x,y+4.0,fs,INK)
+        x-=if narrow {13.0} else {31.0}
+    }
+}
+
+priv fn transport(mut c:Canvas,s:State,mut hits:Vec<Hit>,hero:bool) {
+    let small=compact(s)
+    let pad=if hero {s.w*0.05} else {12.0}
+    let y=s.h-std.f64.max(34.0,s.h*0.064)
+    let x=s.w-pad-20.0
+    if hero {
+        let fs=if small {13.0} else {16.0}
+        let social=pad
+        for i in 0..3 {
+            let label=match i {0=>"GitHub",1=>"Résumé",_=>"Share"}
+            let id:u64=match i {0=>30,1=>31,_=>8}
+            let width=link(mut c,s,mut hits,id,label,social,y+5.0,fs,INK)
+            social+=width+(if small {12.0} else {25.0})
+        }
+        let track=if small {s.w*0.15} else {s.w*0.145}
+        if s.w>=365.0 {
+            let left=s.w-pad-track
+            line(mut c,left,y,left+track,y,5.0,0x4d6267,1.0)
+            let at=left+track*s.phase
+            line(mut c,left,y,at,y,5.0,CORAL,1.0)
+            dot(mut c,at,y,7.0,CORAL,1.0)
+            hits.push(Hit{area:box(left-6.0,y-20.0,track+12.0,40.0),action:40})
+            x=left-37.0
+            if !small {
+                text(mut c,"Reef current",left-18.0,y+5.0,15.0,BOLD,INK,1.0,2)
+                x-=115.0
+            }
+        }
+    }
+    dot(mut c,x,y,20.0,CORAL,1.0)
+    if s.paused || s.reduced {
+        for i in 0..10 {
+            let xx=i.to_f64()
+            let v=(10.0-xx)*0.63
+            line(mut c,x-4.0+xx,y-v,x-4.0+xx,y+v,1.6,DEEP,1.0)
+        }
+    } else {
+        line(mut c,x-3.0,y-6.0,x-3.0,y+6.0,3.0,DEEP,1.0)
+        line(mut c,x+3.0,y-6.0,x+3.0,y+6.0,3.0,DEEP,1.0)
+    }
+    hits.push(Hit{area:box(x-22.0,y-22.0,44.0,44.0),action:7})
+}
+
+priv fn hero_page(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
+    let small=compact(s)
+    let w=s.w
+    let h=s.h
+    let x=w*0.5
+    let fs=std.f64.min(h*0.15,if small {w*0.136} else {w*0.090})
+    let sub=std.f64.min(21.0,if small {17.0} else {std.f64.max(16.0,w*0.0148)})
+    let y=h*0.5 - fs*0.28 - (if small {78.0} else {55.0})
+    let zoom=1.0+smooth(s.scroll)*0.15
+    save(mut c)
+    translate(mut c,x,h*0.5)
+    scale(mut c,zoom,zoom)
+    translate(mut c,-x,-h*0.5)
+    title(mut c,"Raufi",x,y,w*0.91,fs)
+    title(mut c,"Musaddiq",x,y+fs*1.03,w*0.93,fs)
+    let bottom=paragraph(mut c,"Backend engineer at DANA Indonesia. I build financial software, desktop apps and tools for coding agents.",x,y+fs*1.03+sub*2.5,std.f64.min(w*0.81,sub*18.8),sub,INK,1)
+    pill(mut c,s,mut hits,3,"Selected work     ↓",box(x-100.0,bottom+sub*0.65,200.0,50.0),CORAL)
+    restore(mut c)
+}
+
+priv fn about_page(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
+    let small=compact(s)
+    let a=if small {std.f64.min(154.0,s.h*0.20)} else {std.f64.min(s.w*0.30,355.0)}
+    let x=if small {s.w*0.07} else {s.w*0.51}
+    let row=if small {s.h*0.096} else {s.h*0.5-a*0.5}
+    let at=if small {x} else {s.w*0.27-a*0.5}
+    let b=box(at,row,a,a)
+    begin_clip(mut c,b,a*0.5)
+    picture(mut c,19,b,1.0)
+    end_clip(mut c)
+    let w=if small {s.w*0.86} else {s.w*0.42}
+    let y=if small {row+a+65.0} else {s.h*0.32}
+    let size=if small {17.0} else {std.f64.min(22.0,s.w*0.008+9.0)}
+    let _=fitted(mut c,"Hi, I’m Raufi.",x,y,w,s.w*0.071,INK,0)
+    let k=paragraph(mut c,"I live in Yogyakarta, Indonesia. Since 2022 I’ve worked on Security and User Management at DANA. At home, I build things I want on my own desktop.",x,y+size*2.5,w,size,INK,0)
+    let v=paragraph(mut c,"When software gets something wrong, can the person using it see what happened and put it right?",x,k+size,w,size,INK,0)
+    let _=link(mut c,s,mut hits,31,"Read my résumé",x,v+size*1.5,size,CORAL)
+}
+
+priv fn contact_page(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
+    let x=s.w*0.5
+    let y=s.h*0.4
+    title(mut c,"Let’s talk.",x,y,s.w*0.9,std.f64.min(88.0,s.w*0.102))
+    let k=paragraph(mut c,"Open to remote backend and platform roles and selected projects.",x,y+44.0,s.w*0.82,17.0,INK,1)
+    let fs=fitted(mut c,"raufi@musaddiqr.com",x,k+s.w*0.062+12.0,s.w*0.88,s.w*0.056,INK,1)
+    hits.push(Hit{area:box(x*0.1,k+10.0,s.w*0.90,fs+18.0),action:33})
+    for i in 0..6 {
+        let label=match i {0=>"GitHub",1=>"LinkedIn",2=>"Share",3=>"Privacy",4=>"Terms",_=>"Top ↑"}
+        let id:u64=match i {0=>30,1=>32,2=>8,3=>26,4=>27,_=>2}
+        let cols:u64=if compact(s) {3} else {6}
+        let step_x=std.f64.min(105.0,s.w*0.90/cols.to_f64())
+        let left=x+(i%cols).to_f64()*step_x-(cols.to_f64()-1.0)*0.5*step_x-measure(c,label,15.0,BOLD)*0.5
+        let _=link(mut c,s,mut hits,id,label,left,k+s.w*0.062+82.0+(i/cols).to_f64()*40.0,15.0,INK)
+    }
+}
+
+priv fn draw(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
+    hits.clear()
+    ocean(mut c,s)
+    if s.sonar {constellation(mut c,s,mut hits);return}
+    if s.opening {
+        text(mut c,"Click or scroll ↓",s.w*0.5,s.h*0.92,16.0,BOLD,INK,1.0,1)
+        hits.push(Hit{area:box(0.0,0.0,s.w,s.h),action:1})
+        return
+    }
+    if s.leave<0.45 { return }
+    let first=std.f64.floor(s.scroll).to_u64()
+    let last=last_page(s).to_u64()
+    for n in first..=first+1 {
+        if n>last { break }
+        let dy=(n.to_f64()-s.scroll)*s.h
+        if std.f64.abs(dy)>=s.h { continue }
+        let count=hits.len()
+        save(mut c)
+        translate(mut c,0.0,dy)
+        if n==0 { hero_page(mut c,s,mut hits) }
+        else if n==1 {
+            title(mut c,"Selected work",s.w*0.5,s.h*0.49,s.w*0.9,s.w*0.077)
+            pill(mut c,s,mut hits,14,"Explore projects  ↓",box(s.w*0.5-99.0,s.h*0.57,198.0,48.0),CORAL)
+        } else if n<8 { project_page(mut c,s,mut hits,n-2) }
+        else if n<last-2 { workflows_page(mut c,s,n-8) }
+        else if n==last-2 { walkthrough(mut c,s,mut hits) }
+        else if n==last-1 { about_page(mut c,s,mut hits) }
+        else { contact_page(mut c,s,mut hits) }
+        restore(mut c)
+        for i in count..hits.len() {
+            let a=hits[i]
+            let b=a.area
+            let _=hits.replace(i,Hit{area:box(b.x,b.y+dy,b.w,b.h),action:a.action}) ?? a
+        }
+    }
+    if s.scroll>1.48 && s.scroll<7.47 { project_nav(mut c,s,mut hits) }
+    if s.scroll<0.32 { header(mut c,s,mut hits); sonar_button(mut c,s,mut hits) }
+    transport(mut c,s,mut hits,s.scroll<0.32)
+    if s.modal>0 { overlay(mut c,s,mut hits) }
+    if s.toast>0.0 {
+        fill(mut c,box(s.w*0.5-70.0,24.0,140.0,42.0),21.0,AQUA,1.0)
+        text(mut c,"Copied",s.w*0.5,51.0,16.0,BOLD,DEEP,1.0,1)
+    }
+}

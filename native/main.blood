@@ -1,0 +1,95 @@
+namespace reef
+
+priv fn bench(mut c:Canvas,s:State,frames:u64) needs {std.sys.Stdio} fails {std.sys.IoError} {
+    let hits=Vec.with_capacity<Hit>(32)
+    let sizes:Vec<f64>=[0.0,0.0,2.0,8.0,last_page(s)-2.0,0.0,0.0]
+    for j in 0..sizes.len() {
+        let pos=sizes[j]
+        let label=match j {0=>"opening",1=>"hero",2=>"work",3=>"agents",4=>"scenario",5=>"return",_=>"sonar"}
+        let state=State{w:s.w,h:s.h,scroll:pos,target:pos,opening:j==0,leave:if j==0 {0.0} else {1.0}}
+        if j==6 {sonar_open(mut state);state.echo=1.0}
+        let samples=Vec.with_capacity<u64>(frames)
+        for i in 0..6 { step(mut state,1.0/60.0);draw(mut c,state,mut hits) }
+        let alloc=std.perf.heap_allocs()
+        let total:u64=0
+        for i in 0..frames {
+            let start=std.perf.now_ns()
+            step(mut state,1.0/60.0)
+            draw(mut c,state,mut hits)
+            let elapsed=std.perf.now_ns()-start
+            total+=elapsed
+            samples.push(elapsed)
+        }
+        let allocations=std.perf.heap_allocs()-alloc
+        samples.sort()
+        let median=samples[frames/2]/1000
+        let high=samples[(frames*95+99)/100-1]/1000
+        let avg=total/frames/1000
+        std.sys.Stdio.write_out("$label $frames $avg $median $high $allocations\n")?
+    }
+}
+
+
+priv fn run(opts:Vec<str>) -> u8 needs {std.sys.Env,std.sys.Fs,std.sys.Stdio,std.sys.Net,std.sys.Unix,std.sys.Process,std.sys.Clock} fails {std.sys.IoError} {
+    let mode=opts.get_cloned(0) ?? ""
+    let state=State{}
+    if mode=="--pack" && opts.len()==2 {pack_assets(opts[1])?;return 0}
+    if mode=="--help" {
+        std.sys.Stdio.write_out("reef [--reduced] | --pack OUTPUT.art | --shot WIDTH HEIGHT opening|sonar|PAGE FILE.png [PATH good|break] | --bench WIDTH HEIGHT FRAMES\nWheel / Up / Down: scroll. Left / Right: project. S: sonar. P: pause. R: reduced motion. Esc: close.\n")?
+        return 0
+    }
+    if mode=="--bench" || mode=="--shot" {
+        if opts.len()<4 || (mode=="--shot" && opts.len()<5) {return 2}
+        let w=std.num.parse_u64(opts[1]) ?? 0
+        let h=std.num.parse_u64(opts[2]) ?? 0
+        if w<320 || h<380 || w>4096 || h>4096 {return 2}
+        state.w=w.to_f64()
+        state.h=h.to_f64()
+    } else if mode=="--reduced" {
+        state.reduced=true
+        state.paused=true
+        step(mut state,0.0)
+    } else if mode!="" {return 2}
+    let c=canvas(state.w.to_u64(),state.h.to_u64())
+    if !load_art(mut c) {
+        std.sys.Stdio.write_out("Missing image or font. Run in the directory containing assets/.\n")?
+        return 3
+    }
+    if mode=="--shot" {
+        let hits:Vec<Hit>=[]
+        state.opening=opts[3]=="opening"
+        if opts[3]=="sonar" {
+            sonar_open(mut state)
+            state.leave=1.0
+            state.echo=1.0
+        } else if !state.opening {
+            state.leave=1.0
+            let pos=std.num.parse_f64(opts[3]) ?? -1.0
+            if !std.f64.is_finite(pos) || pos<0.0 || pos>last_page(state) {return 2}
+            state.scroll=pos
+            state.target=pos
+            state.elapsed=1.0
+            step(mut state,0.0)
+        }
+        if opts.len()>=7 {
+            state.path=std.num.parse_u64(opts[5]) ?? 0
+            if state.path>3 {return 2}
+            state.broken=opts[6]=="break"
+        }
+        draw(mut c,state,mut hits)
+        if !save_png(c,opts[4]) {return 3}
+        return 0
+    }
+    if mode=="--bench" {
+        let frames=std.num.parse_u64(opts[3]) ?? 0
+        if frames==0 || frames>10000 {return 2}
+        std.sys.Stdio.write_out("scene frames mean_us median_us p95_us blood_allocs_total\n")?
+        bench(mut c,state,frames)?
+        return 0
+    }
+    desktop(mut c,mut state)?
+}
+
+pub fn main() -> u8 needs {std.sys.Env,std.sys.Fs,std.sys.Stdio,std.sys.Net,std.sys.Unix,std.sys.Process,std.sys.Clock} {
+    run(std.os.args()) catch {std.sys.IoError { .. } => 5}
+}

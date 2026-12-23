@@ -1,0 +1,145 @@
+namespace reef
+
+priv fn pulse_ring(mut c:Canvas,cx:f64,cy:f64,r:f64,squash:f64,weight:f64,color:u32,a:f64) {
+    if r<1.0 || a<=0.0 {return}
+    let steps=std.f64.max(72.0,r*0.62).to_u64()
+    let x=cx+r
+    let y=cy
+    for j in 1..=steps {
+        let ang=OCEAN_TAU*j.to_f64()/steps.to_f64()
+        let xx=cx+r*std.f64.cos(ang)
+        let yy=cy+squash*r*std.f64.sin(ang)
+        line(mut c,x,y,xx,yy,weight,color,a)
+        x=xx
+        y=yy
+    }
+}
+
+priv fn sonar_open(mut s:State) {
+    if s.modal!=0 {return}
+    if s.opening {s.opening=false;s.leave=1.0}
+    s.sonar=!s.sonar
+    s.ping_x=s.mx+0.5
+    s.ping_y=s.my+0.5
+    s.echo=if s.reduced || s.paused {1.0} else {0.0}
+}
+
+priv fn sonar_button(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
+    let center=s.w*0.5
+    let y=s.h-std.f64.max(37.0,s.h*0.064)
+    let small=compact(s)
+    let x=if small {12.0} else {center-52.0}
+    let cy=if small {y-63.0} else {y}
+    let w=if small {89.0} else {108.0}
+    let b=box(x,cy-20.0,w,40.0)
+    fill(mut c,b,20.0,0x062432,0.83)
+    let col=if over(s,b) {CORAL} else {AQUA}
+    pulse_ring(mut c,x+21.0,cy,9.0,1.0,1.3,col,0.9)
+    pulse_ring(mut c,x+21.0,cy,5.0,1.0,1.0,col,0.54)
+    let a=s.time*1.6
+    line(mut c,x+21.0,cy,x+21.0+10.0*std.f64.cos(a),cy+10.0*std.f64.sin(a),1.6,col,1.0)
+    dot(mut c,x+21.0,cy,1.8,col,1.0)
+    text(mut c,"Sonar",x+37.0,cy+5.0,if small {14.0} else {16.0},BOLD,INK,1.0,0)
+    hits.push(Hit{area:b,action:42})
+}
+
+priv fn luminous(mut c:Canvas,x:f64,y:f64,size:f64,rgb:u32,a:f64) {
+    dot(mut c,x,y,size*3.4,rgb,0.066*a)
+    dot(mut c,x,y,size*1.8,rgb,0.14*a)
+    dot(mut c,x,y,size,rgb,a)
+}
+
+priv fn constellation(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
+    let w=s.w
+    let h=s.h
+    let a=OCEAN_TAU*s.phase
+    let compact_mode=compact(s)
+    let cx=w*(0.5+0.024*s.yaw)
+    let cy=h*(0.478+0.02*s.tilt)
+    let radius=std.f64.min(w*0.34,h*0.448)
+    let scale=radius*0.56
+    let x0=s.ping_x*w
+    let y0=s.ping_y*h
+    let reach=std.f64.sqrt(w*w+h*h)
+    let r=reach*smooth(s.echo)
+    let cursor_x=w*(s.mx+0.5)
+    let cursor_y=h*(s.my+0.5)
+    fill(mut c,box(0.0,0.0,w,h),0.0,0x011727,0.67)
+    for i in 0..5 {
+        let f=ocean_frac(i.to_f64()*0.2+s.time*0.054)
+        pulse_ring(mut c,cx,cy,radius*f*1.6,0.73,1.15,0x5cd3e7,(1.0-f)*0.39)
+    }
+    for i in 0..3 {
+        let offset=i.to_f64()*0.056
+        pulse_ring(mut c,x0,y0,r-offset*reach,1.0,2.35-i.to_f64()*0.6,AQUA,0.86*(1.0-s.echo))
+    }
+    let twist=0.15*s.yaw+0.038*std.f64.sin(a*2.0)
+    let ct=std.f64.cos(twist)
+    let st=std.f64.sin(twist)
+    for i in 0..1664 {
+        let k=i.to_f64()
+        let u=ocean_frac(k*0.6180339887)*2.0-1.0
+        let v=ocean_frac(k*0.414213562)
+        let wing=std.f64.abs(u)
+        let fluke=i>1471
+        let shape=std.f64.pow(1.0-wing,1.22)
+        let beat=a*6.0+wing*6.0-2.0*v
+        let xx=if fluke {0.048*u*(1.0-v)+0.19*v*std.f64.sin(v*5.0+4.0*a+0.18*u)} else {u*1.15}
+        let horn=(wing-0.13)*19.0
+        let yy=if fluke {-0.32-1.26*v} else {0.57-0.43*wing+0.19*std.f64.exp(-horn*horn)-v*(1.08*shape+0.035)+0.2*wing*std.f64.sin(beat)}
+        let depth=if fluke {0.0} else {0.48*wing*std.f64.sin(beat-1.2)+0.23*shape*std.f64.sin(v*3.14159)}
+        let zoom=scale/(1.0-depth*0.36)
+        let x=cx+(ct*xx-st*yy+0.3*depth*s.yaw)*zoom
+        let y=cy-(ct*yy+st*xx+0.3*depth*s.tilt)*zoom
+        let dist=std.f64.sqrt((x-x0)*(x-x0)+(y-y0)*(y-y0))
+        let t=if s.reduced {1.0} else {smooth((r-dist)/std.f64.max(1.0,reach*0.145))}
+        let px=t*x+(1.0-t)*w*ocean_frac(7.872*k+0.07*std.f64.sin(a+k))
+        let py=t*y+(1.0-t)*h*ocean_frac(2.1746*k)
+        let dx=px-cursor_x
+        let dy=py-cursor_y
+        let repel=0.92*std.f64.exp(-(dx*dx+dy*dy)/(0.018*radius*radius))
+        let pulse=0.5+0.5*std.f64.cos(11.0*xx-9.0*yy+6.0*a)
+        let hue=if fluke {0xffb385} else if pulse>0.93 {INK} else if wing>0.72 {0xff896d} else {AQUA}
+        let size=std.f64.max(0.78,scale*0.005)*(0.8+0.82*pulse+0.42*depth)
+        let alpha=(0.22+0.76*t)*(if fluke {1.0-v} else {0.67+0.33*pulse})
+        luminous(mut c,px+dx*repel,py+dy*repel,size,hue,alpha)
+    }
+    title(mut c,"Sonar",w*0.5,h*0.115,w*0.7,std.f64.min(48.0,w*0.083))
+    text(mut c,"Pick a signal to open a project.",w*0.5,h*0.115+30.0,16.0,BODY,INK,1.0,1)
+    let near_x=w*0.5
+    let near_y=h*0.5
+    let nearest:u64=6
+    for i in 0..6 {
+        let right=i>=3
+        let row=(i%3).to_f64()
+        let sign=if right {1.0} else {-1.0}
+        let fx=if compact_mode {w*0.34} else {std.f64.min(w*0.36,radius*1.27)}
+        let x=w*0.5+sign*(fx-std.f64.abs(row-1.0)*0.042*w)
+        let y=h*(0.285+0.210*row)+4.0*std.f64.sin(s.time+i.to_f64())
+        let label=gal_name(i)
+        let hue=gal_dye(i)
+        let fs=if compact_mode {14.0} else {17.0}
+        let text_w=measure(c,label,fs,BOLD)
+        let b=box(x-text_w*0.5-9.0,y-19.0,text_w+18.0,63.0)
+        let focus=over(s,b)
+        if focus {nearest=i;near_x=x;near_y=y}
+        let dist=std.f64.sqrt((x-x0)*(x-x0)+(y-y0)*(y-y0))
+        let rev=if s.echo>=0.99 {1.0} else {smooth((r-dist)/80.0)}
+        if rev>0.01 {
+            let beat=0.5+0.5*std.f64.sin(s.time*2.0+row)
+            pulse_ring(mut c,x,y,12.0+beat*4.0,1.0,1.4,hue,rev*0.7)
+            luminous(mut c,x,y,if focus {8.0} else {5.0},hue,rev)
+            text(mut c,label,x,y+34.0,fs,BOLD,if focus {hue} else {INK},rev,1)
+            hits.push(Hit{area:b,action:14+i})
+        }
+    }
+    if nearest<6 && !compact_mode {
+        let id=13+nearest
+        let tw=std.f64.min(0.26*w,302.0)
+        let th=tw*image_h(c,id)/image_w(c,id)
+        let b=box(cx-tw*0.5,cy-th*0.5,tw,th)
+        line(mut c,near_x,near_y,cx,cy,1.0,gal_dye(nearest),0.61)
+        gal_shot(mut c,id,b,1.0,12.0)
+    }
+    pill(mut c,s,mut hits,42,"Back to reef",box(w*0.5-82.0,h-69.0,164.0,44.0),AQUA)
+}

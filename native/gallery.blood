@@ -1,0 +1,466 @@
+namespace reef
+
+priv fn gal_name(i: u64) -> str {
+    match i {
+        0 => "Richmod"
+        1 => "LightItUp"
+        2 => "Chatz"
+        3 => "LiteRouter"
+        4 => "Agenticform"
+        _ => "Sorot"
+    }
+}
+
+priv fn gal_dye(i: u64) -> u32 {
+    match i {
+        0 => 0xffc18d
+        1 => 0xffdd88
+        2 => 0x70c7ff
+        3 => 0xe2fa56
+        4 => 0x77ffcd
+        _ => 0xff8bcc
+    }
+}
+
+priv fn gal_body(i: u64) -> str {
+    match i {
+        0 => "A household ledger that reads email, Telegram messages and documents. When it can't decide where an expense belongs, it asks the family. Go code owns the balance."
+        1 => "A Rust widget engine for the Windows desktop. Direct2D handles text and controls while wgpu renders the moon, right down to the shadows inside its craters."
+        2 => "A native Rust inbox for five messaging services. One connection can fail while the others keep syncing. This development build still shows the working name, ChatMux."
+        3 => "A coding tool points at one endpoint. Behind it, LiteRouter translates requests, tracks quotas and switches providers when one fails. A maintained fork of 9Router running on Bun."
+        4 => "One interface for running coding agents locally or on another machine. The caller chooses the job. Agenticform streams the events, handles permission requests and returns the result."
+        _ => "A local video editor built for Indonesian speech. It finds promising moments in a long recording, follows the speaker and fits the words to a vertical clip."
+    }
+}
+
+priv fn gal_hit(mut hits: Vec<Hit>, x: f64, y: f64, w: f64, h: f64, action: u64) {
+    if w > 0.0 && h > 0.0 {
+        hits.push(Hit { area: box(x, y, w, h), action: action })
+    }
+}
+
+priv fn gal_fit(mut c:Canvas, id: u64, maxw: f64, maxh: f64) -> Box {
+    let iw = image_w(c, id)
+    let ih = image_h(c, id)
+    let ratio = if ih > 0.0 { iw / ih } else { 1.6 }
+    let bw = maxw
+    let bh = bw / ratio
+    if bh > maxh {
+        bh = maxh
+        bw = bh * ratio
+    }
+    Box { x: -bw * 0.5, y: -bh * 0.5, w: bw, h: bh }
+}
+
+priv fn gal_para_h(mut c:Canvas, copy: str, w: f64, size: f64) -> f64 {
+    let next = paragraph(mut c, copy, 0.0, -8192.0, w, size, 0xedfff8, 0)
+    next + 8192.0
+}
+
+priv fn gal_shot(mut c:Canvas, id: u64, b: Box, alpha: f64, radius: f64) {
+    fill(mut c, box(b.x + 8.0, b.y + 10.0, b.w, b.h), radius, 0x010b12, 0.45 * alpha)
+    fill(mut c, b, radius, 0x0a222d, alpha)
+    begin_clip(mut c, b, radius)
+    picture(mut c, id, b, alpha)
+    end_clip(mut c)
+}
+
+priv fn gal_panel(mut c:Canvas, b: Box, accent: u32) {
+    fill(mut c, box(b.x + 8.0, b.y + 12.0, b.w, b.h), 22.0, 0x00070c, 0.55)
+    fill(mut c, b, 20.0, 0x06202c, 1.0)
+    fill(mut c, box(b.x + 24.0, b.y, 52.0, 4.0), 2.0, accent, 0.9)
+}
+
+priv fn gal_scrim(mut c:Canvas, s: State) {
+    fill(mut c, box(0.0, 0.0, s.w, s.h), 0.0, 0x01121a, 0.86)
+}
+
+priv fn gal_close(mut c:Canvas, mut hits: Vec<Hit>, x: f64, y: f64, rgb: u32) {
+    fill(mut c, box(x, y, 44.0, 44.0), 22.0, rgb, 1.0)
+    let cx = x + 22.0
+    let cy = y + 22.0
+    line(mut c, cx - 7.0, cy - 7.0, cx + 7.0, cy + 7.0, 2.4, 0x041927, 1.0)
+    line(mut c, cx - 7.0, cy + 7.0, cx + 7.0, cy - 7.0, 2.4, 0x041927, 1.0)
+    gal_hit(mut hits, x, y, 44.0, 44.0, 9u64)
+}
+
+priv fn gal_backdrop(mut hits: Vec<Hit>, s: State, p: Box) {
+    gal_hit(mut hits, 0.0, 0.0, s.w, p.y, 9u64)
+    gal_hit(mut hits, 0.0, p.y + p.h, s.w, s.h - (p.y + p.h), 9u64)
+    gal_hit(mut hits, 0.0, p.y, p.x, p.h, 9u64)
+    gal_hit(mut hits, p.x + p.w, p.y, s.w - (p.x + p.w), p.h, 9u64)
+}
+
+priv fn gal_section(mut c:Canvas, head: str, body: str, x: f64, y: f64, w: f64, size: f64) -> f64 {
+    text(mut c, head, x, y, size + 2.0, BOLD, 0x7eeccc, 1.0, 0)
+    let next = paragraph(mut c, body, x, y + size * 1.55, w, size, 0xd7e9e6, 0)
+    next + size * 1.15
+}
+
+priv fn gal_legal_flow(mut c:Canvas, is_privacy: bool, x: f64, y: f64, w: f64, size: f64) -> f64 {
+    if is_privacy {
+        let a = gal_section(mut c, "Who this covers", "Musaddiqr.com and the services on its subdomains: Finance, LiteRouter, the IDX data provider and Antares. Personal projects run by Raufi Musaddiq in Indonesia.", x, y, w, size)
+        let b = gal_section(mut c, "What I collect", "Only what each service needs: your name, email and profile picture from Google sign-in; content you provide; and technical logs for security, quotas and debugging. No ad or tracking cookies.", x, a, w, size)
+        let d = gal_section(mut c, "Use and sharing", "To run, secure and improve each service. I do not sell your data or use it for ads. Shared only with infrastructure providers, AI model providers you invoke, your workspace, or when the law requires.", x, b, w, size)
+        gal_section(mut c, "Retention and choices", "Kept while your account is active. Deleted content leaves the live system within 30 days and backups within a further 30. Ask to see, correct, export or delete your data at raufi@musaddiqr.com. Reply within 30 days.", x, d, w, size)
+    } else {
+        let a = gal_section(mut c, "Personal projects", "These services are personal projects on musaddiqr.com, provided as they are with no uptime promise. Access is by invitation or approval, and I can end it.", x, y, w, size)
+        let b = gal_section(mut c, "Your content and accounts", "Keep sign-in details and API keys secure. Content you submit stays yours; you let me store and process it only as needed to run the service. You must be 18 or older.", x, a, w, size)
+        let d = gal_section(mut c, "Acceptable use, AI and market data", "Use the services lawfully; do not bypass security, quotas or limits, overload them, resell access or submit harmful content. AI output and IDX data can be wrong or delayed, not advice; check before relying on them.", x, b, w, size)
+        gal_section(mut c, "Changes, liability and law", "Services are free and may change or end. To the extent the law allows, liability is limited to IDR 1,000,000. Indonesian law governs these terms.", x, d, w, size)
+    }
+}
+
+priv fn gal_legal(mut c:Canvas, s: State, mut hits: Vec<Hit>, is_privacy: bool) {
+    let is_c = compact(s)
+    let accent = 0x7eeccc
+    let body_size = if is_c { std.f64.min(14.0,std.f64.max(11.5,s.h*0.0175)) } else { std.f64.min(16.0,std.f64.max(13.0,s.h*0.021)) }
+    let title_size = if is_c { 32.0 } else { 42.0 }
+    let label_size = if is_c { 11.0 } else { 12.0 }
+    let meta_size = if is_c { 12.5 } else { 13.5 }
+    let pw = if is_c { s.w - 24.0 } else { std.f64.min(720.0, s.w - 96.0) }
+    let side = if is_c { 22.0 } else { 38.0 }
+    let vpad = if is_c { 22.0 } else { 34.0 }
+    let cw = pw - side * 2.0
+    let flow_h = gal_legal_flow(mut c, is_privacy, 0.0, -6000.0, cw, body_size) + 6000.0
+    let label_rel = vpad + label_size * 0.85
+    let title_rel = label_rel + 12.0 + title_size * 0.78
+    let meta_rel = title_rel + title_size * 0.28 + 12.0 + meta_size * 0.8
+    let body_rel = meta_rel + meta_size * 0.35 + 18.0 + body_size * 0.85
+    let footer_rel = body_rel + flow_h + 2.0
+    let ph = footer_rel + 44.0 + vpad
+    let p = box((s.w - pw) * 0.5, (s.h - ph) * 0.5, pw, ph)
+    gal_scrim(mut c, s)
+    gal_panel(mut c, p, accent)
+    gal_backdrop(mut hits, s, p)
+    let close_x = p.x + p.w - (if is_c { 18.0 } else { 22.0 }) - 44.0
+    let close_y = p.y + (if is_c { 16.0 } else { 18.0 })
+    gal_close(mut c, mut hits, close_x, close_y, accent)
+    text(mut c, "Website policy summary", p.x + side, p.y + label_rel, label_size, BOLD, accent, 0.9, 0)
+    let title = if is_privacy { "Privacy" } else { "Terms" }
+    let _ = fitted(mut c, title, p.x + side, p.y + title_rel, cw, title_size, 0xedfff8, 0)
+    text(mut c, "Effective 20 November 2026", p.x + side, p.y + meta_rel, meta_size, BODY, 0xb1ced4, 0.9, 0)
+    let end_y = gal_legal_flow(mut c, is_privacy, p.x + side, p.y + body_rel, cw, body_size)
+    let foot_y = end_y + 2.0
+    let switch_label = if is_privacy { "Terms" } else { "Privacy" }
+    let switch_id = if is_privacy { 27u64 } else { 26u64 }
+    let sw = std.f64.max(88.0, measure(c, switch_label, 16.0, BOLD) + 44.0)
+    pill(mut c, s, mut hits, switch_id, switch_label, box(p.x + side, foot_y, sw, 44.0), accent)
+    let email_size = if is_c { 14.0 } else { 15.0 }
+    let _ = link(mut c, s, mut hits, 33u64, "raufi@musaddiqr.com", p.x + side + sw + 20.0, foot_y + 44.0 * 0.62, email_size, accent)
+}
+
+priv fn gal_viewer(mut c:Canvas, s: State, mut hits: Vec<Hit>, img_id: u64, caption: str, accent: u32) {
+    let is_c = compact(s)
+    gal_scrim(mut c, s)
+    let top = if is_c { 58.0 } else { 72.0 }
+    let bottom = if is_c { 60.0 } else { 72.0 }
+    let maxw = s.w - (if is_c { 24.0 } else { 120.0 })
+    let maxh = s.h - top - bottom
+    let fit = gal_fit(mut c, img_id, maxw, maxh)
+    let cx = s.w * 0.5
+    let cy = top + maxh * 0.5
+    let ib = box(cx + fit.x, cy + fit.y, fit.w, fit.h)
+    gal_shot(mut c, img_id, ib, 1.0, 14.0)
+    text(mut c, caption, cx, s.h - (if is_c { 26.0 } else { 34.0 }), if is_c { 14.0 } else { 16.0 }, BOLD, 0xedfff8, 0.9, 1)
+    let close_x = s.w - (if is_c { 14.0 } else { 24.0 }) - 44.0
+    let close_y = if is_c { 8.0 } else { 14.0 }
+    gal_close(mut c, mut hits, close_x, close_y, accent)
+    gal_hit(mut hits, 0.0, 0.0, s.w, ib.y, 9u64)
+    gal_hit(mut hits, 0.0, ib.y + ib.h, s.w, s.h - (ib.y + ib.h), 9u64)
+    gal_hit(mut hits, 0.0, ib.y, ib.x, ib.h, 9u64)
+    gal_hit(mut hits, ib.x + ib.w, ib.y, s.w - (ib.x + ib.w), ib.h, 9u64)
+}
+
+priv fn gal_coffee(mut c:Canvas, s: State, mut hits: Vec<Hit>) {
+    let is_c = compact(s)
+    let accent = 0xffc18d
+    let pad = if is_c { 22.0 } else { 36.0 }
+    let pw = std.f64.min(535.0, s.w - (if is_c { 24.0 } else { 80.0 }))
+    let cw = pw - pad * 2.0
+    let head_size = if is_c { 14.0 } else { 15.0 }
+    let title_size = if is_c { 30.0 } else { 40.0 }
+    let body_size = if is_c { 15.0 } else { 16.5 }
+    let row_size = if is_c { 15.5 } else { 17.0 }
+    let status_size = if is_c { 14.5 } else { 15.5 }
+    let body_copy = "Two records from Kopi Tuku arrived at 09:14. Should they count as the same purchase?"
+    let total = if s.coffee == 1u64 { "Rp 68.000" } else if s.coffee == 2u64 { "Rp 136.000" } else { "Rp 0" }
+    let status = if s.coffee == 1u64 { "Rp 68.000 spent. Both records support one entry." } else if s.coffee == 2u64 { "Rp 136.000 spent. Each record adds a separate expense." } else { "Choose how to record the expense." }
+    let body_h = gal_para_h(mut c, body_copy, cw, body_size)
+    let status_h = gal_para_h(mut c, status, cw, status_size)
+    let head_rel = pad + 16.0
+    let title_rel = head_rel + 10.0 + title_size * 0.92
+    let body_rel = title_rel + 18.0 + body_size * 0.95
+    let card_rel = body_rel + body_h + 2.0
+    let card_h = 138.0
+    let btn_rel = card_rel + card_h + 16.0
+    let status_rel = btn_rel + 46.0 + 18.0 + status_size * 0.9
+    let ph = status_rel + status_h + pad
+    let p = box((s.w - pw) * 0.5, (s.h - ph) * 0.5, pw, ph)
+    gal_scrim(mut c, s)
+    gal_panel(mut c, p, accent)
+    gal_backdrop(mut hits, s, p)
+    let close_x = p.x + p.w - (if is_c { 18.0 } else { 20.0 }) - 44.0
+    let close_y = p.y + (if is_c { 16.0 } else { 18.0 })
+    gal_close(mut c, mut hits, close_x, close_y, accent)
+    text(mut c, "Richmod · Sample data", p.x + pad, p.y + head_rel, head_size, BOLD, accent, 1.0, 0)
+    text(mut c, "One order or two?", p.x + pad, p.y + title_rel, title_size, BOLD, 0xedfff8, 1.0, 0)
+    let body_next = paragraph(mut c, body_copy, p.x + pad, p.y + body_rel, cw, body_size, 0xd7e9e6, 0)
+    let card = box(p.x + pad, body_next + 2.0, cw, card_h)
+    fill(mut c, card, 12.0, 0x113036, 1.0)
+    let ix = card.x + 16.0
+    let ir = card.x + card.w - 16.0
+    text(mut c, "Bank email", ix, card.y + 36.0, row_size, BODY, 0xd7e9e6, 1.0, 0)
+    text(mut c, "Rp 68.000", ir, card.y + 36.0, row_size, BOLD, 0xedfff8, 1.0, 2)
+    text(mut c, "Paper receipt", ix, card.y + 68.0, row_size, BODY, 0xd7e9e6, 1.0, 0)
+    text(mut c, "Rp 68.000", ir, card.y + 68.0, row_size, BOLD, 0xedfff8, 1.0, 2)
+    line(mut c, ix, card.y + 86.0, ir, card.y + 86.0, 1.0, 0x1f4650, 0.9)
+    text(mut c, "Recorded total", ix, card.y + 116.0, row_size, BOLD, accent, 1.0, 0)
+    text(mut c, total, ir, card.y + 116.0, row_size + 1.0, BOLD, accent, 1.0, 2)
+    let btn_y = card.y + card_h + 16.0
+    let bw = (cw - 10.0) * 0.5
+    let c1 = if s.coffee == 1u64 { accent } else { 0xb1ced4 }
+    let c2 = if s.coffee == 2u64 { accent } else { 0xb1ced4 }
+    pill(mut c, s, mut hits, 12u64, "Same purchase", box(p.x + pad, btn_y, bw, 46.0), c1)
+    pill(mut c, s, mut hits, 13u64, "Two purchases", box(p.x + pad + bw + 10.0, btn_y, bw, 46.0), c2)
+    let _ = paragraph(mut c, status, p.x + pad, btn_y + 46.0 + 18.0 + status_size * 0.9, cw, status_size, accent, 0)
+}
+
+priv fn gal_share_h(mut c:Canvas, is_c: bool, tw: f64) -> f64 {
+    let ts = if is_c { 28.0 } else { 36.0 }
+    let ads = if is_c { 18.0 } else { 20.0 }
+    let h3s = if is_c { 18.0 } else { 22.0 }
+    let ps = if is_c { 14.5 } else { 16.0 }
+    let caps = if is_c { 12.5 } else { 13.0 }
+    let copy = "The QR code opens the portfolio. Copy the link to share it directly."
+    let title_rel = ts * 0.82
+    let addr_rel = title_rel + ts * 0.42 + ads * 1.05
+    let btn_rel = addr_rel + ads * 0.6 + 14.0
+    let h3_rel = btn_rel + 46.0 + 24.0 + h3s * 0.78
+    let para_rel = h3_rel + h3s * 0.35 + ps * 1.25
+    let para_adv = gal_para_h(mut c, copy, tw, ps)
+    let cap_rel = para_rel + para_adv + ps * 0.5
+    cap_rel + caps * 0.3
+}
+
+priv fn gal_share(mut c:Canvas, s: State, mut hits: Vec<Hit>) {
+    let is_c = compact(s)
+    let accent = 0x7eeccc
+    let pad = if is_c { 22.0 } else { 36.0 }
+    let pw = if is_c { s.w - 24.0 } else { std.f64.min(820.0, s.w - 96.0) }
+    let inner_w = pw - pad * 2.0
+    let ts = if is_c { 28.0 } else { 36.0 }
+    let ads = if is_c { 18.0 } else { 20.0 }
+    let h3s = if is_c { 18.0 } else { 22.0 }
+    let ps = if is_c { 14.5 } else { 16.0 }
+    let caps = if is_c { 12.5 } else { 13.0 }
+    let copy = "The QR code opens the portfolio. Copy the link to share it directly."
+    let img_col = inner_w * 0.39
+    let gap_col = inner_w * 0.06
+    let text_w = if is_c { inner_w } else { inner_w - img_col - gap_col }
+    let text_h = gal_share_h(mut c, is_c, text_w)
+    let fit = if is_c {
+        gal_fit(mut c, 35u64, inner_w, std.f64.min(205.0, s.h * 0.24))
+    } else {
+        gal_fit(mut c, 35u64, img_col, s.h - 170.0)
+    }
+    let img_gap = 18.0
+    let ph = if is_c {
+        pad + fit.h + img_gap + text_h + pad
+    } else {
+        std.f64.max(fit.h, text_h) + pad * 2.0
+    }
+    let p = box((s.w - pw) * 0.5, (s.h - ph) * 0.5, pw, ph)
+    let ib = if is_c {
+        box(p.x + (pw - fit.w) * 0.5, p.y + pad, fit.w, fit.h)
+    } else {
+        box(p.x + pad + img_col * 0.5 + fit.x, p.y + ph * 0.5 + fit.y, fit.w, fit.h)
+    }
+    let tx = if is_c { p.x + pad } else { p.x + pad + img_col + gap_col }
+    let ty = if is_c { p.y + pad + fit.h + img_gap } else { p.y + (ph - text_h) * 0.5 }
+    gal_scrim(mut c, s)
+    gal_panel(mut c, p, accent)
+    gal_backdrop(mut hits, s, p)
+    gal_shot(mut c, 35u64, ib, 1.0, 12.0)
+    let close_x = p.x + p.w - (if is_c { 16.0 } else { 20.0 }) - 44.0
+    let close_y = p.y + (if is_c { 16.0 } else { 18.0 })
+    gal_close(mut c, mut hits, close_x, close_y, accent)
+    let title_rel = ts * 0.82
+    let addr_rel = title_rel + ts * 0.42 + ads * 1.05
+    let btn_rel = addr_rel + ads * 0.6 + 14.0
+    let h3_rel = btn_rel + 46.0 + 24.0 + h3s * 0.78
+    let para_rel = h3_rel + h3s * 0.35 + ps * 1.25
+    text(mut c, "Share this site", tx, ty + title_rel, ts, BOLD, 0xedfff8, 1.0, 0)
+    text(mut c, "musaddiqr.com", tx, ty + addr_rel, ads, BOLD, accent, 1.0, 0)
+    let btn_label = "Copy link"
+    let btn_w = measure(c, btn_label, 16.0, BOLD) + 52.0
+    pill(mut c, s, mut hits, 28u64, btn_label, box(tx, ty + btn_rel, btn_w, 46.0), 0xff906c)
+    text(mut c, "Share by QR code", tx, ty + h3_rel, h3s, BOLD, 0xedfff8, 1.0, 0)
+    let next_y = paragraph(mut c, copy, tx, ty + para_rel, text_w, ps, 0xd7e9e6, 0)
+    text(mut c, "musaddiqr.com", tx, next_y + ps * 0.5, caps, BODY, 0xb1ced4, 0.85, 0)
+}
+
+priv fn project_page(mut c:Canvas, s: State, mut hits: Vec<Hit>, index: u64) {
+    let page_no = 2.0 + index.to_f64()
+    let slide = s.scroll - page_no
+    if slide <= -1.0 || slide >= 1.0 { return }
+    let is_c = compact(s)
+    let w = s.w
+    let h = s.h
+    let enter = if s.reduced { 0.0 } else { smooth(clamp01(-slide / 0.82)) }
+    let exit = if s.reduced { 0.0 } else { smooth(clamp01(slide / 0.82)) }
+    let alpha = clamp01(1.0 - enter * 0.48 - exit * 0.55)
+    let pad = std.f64.min(115.0, std.f64.max(20.0, w * 0.05))
+    let cw = w - pad * 2.0
+    let dye = gal_dye(index)
+    let title = gal_name(index)
+    let copy = gal_body(index)
+    let img_id = 13u64 + index
+    let dir = if index % 2u64 == 1u64 { 1.0 } else { -1.0 }
+    let tilt = enter * dir * 0.05 + exit * 0.028
+    let sx = 1.0 - enter * 0.09 - exit * 0.13
+    let sy = 1.0 - enter * 0.07 - exit * 0.10
+    let img_shift = enter * h * 0.045 - exit * h * 0.045
+    let text_shift = if is_c { enter * 24.0 - exit * 16.0 } else { enter * 52.0 - exit * 34.0 }
+    if is_c {
+        let title_size = std.f64.min(56.0, std.f64.max(32.0, w * 0.08))
+        let body_size = std.f64.min(22.0, std.f64.max(17.0, w * 0.025))
+        let text_w = std.f64.min(cw, 620.0)
+        let text_x = (w - text_w) * 0.5
+        let fit = gal_fit(mut c, img_id, std.f64.min(cw, 760.0), h * 0.36)
+        let title_line = title_size * 1.04
+        let copy_first = title_line + body_size * 1.55 + body_size * 0.82
+        let copy_adv = gal_para_h(mut c, copy, text_w, body_size)
+        let links_base_rel = copy_first + copy_adv + body_size * 0.95
+        let tail = if index == 0u64 { body_size * 0.9 + 46.0 } else { body_size * 0.35 }
+        let text_h = links_base_rel + tail
+        let gap = if h < 640.0 { 20.0 } else { 30.0 }
+        let total_h = fit.h + gap + text_h
+        let top = std.f64.max(78.0, h * 0.54 - total_h * 0.5)
+        let img_cx = w * 0.5
+        let img_cy = top + fit.h * 0.5
+        let img_b = box(img_cx + fit.x, img_cy + fit.y, fit.w, fit.h)
+        save(mut c)
+        translate(mut c, img_cx, img_cy + img_shift)
+        rotate(mut c, tilt)
+        scale(mut c, sx, sy)
+        translate(mut c, -img_cx, -img_cy)
+        gal_shot(mut c, img_id, img_b, alpha, 12.0)
+        restore(mut c)
+        gal_hit(mut hits, img_cx - img_b.w * sx * 0.5, img_cy + img_shift - img_b.h * sy * 0.5, img_b.w * sx, img_b.h * sy, 10u64)
+        let ty = top + fit.h + gap
+        let _ = fitted(mut c, title, text_x, ty + text_shift + title_line * 0.78, text_w, title_size, dye, 0)
+        let next_y = paragraph(mut c, copy, text_x, ty + text_shift + copy_first, text_w, body_size, 0xedfff8, 0)
+        let link_y = next_y + body_size * 0.95
+        let gw = link(mut c, s, mut hits, 34u64 + index, "GitHub", text_x, link_y, body_size, 0xedfff8)
+        if index == 0u64 {
+            let _ = link(mut c, s, mut hits, 41u64, "Review screen", text_x + gw + 22.0, link_y, body_size, 0xedfff8)
+            let btn_y = link_y + body_size * 0.9
+            let btn_w = std.f64.min(text_w, std.f64.max(180.0, measure(c, "Try the coffee demo", 16.0, BOLD) + 52.0))
+            pill(mut c, s, mut hits, 11u64, "Try the coffee demo", box(text_x, btn_y, btn_w, 46.0), dye)
+        }
+    } else {
+        let title_size = std.f64.min(81.0, std.f64.max(34.0, w * 0.0435))
+        let body_size = std.f64.min(22.0, std.f64.max(17.0, w * 0.0135))
+        let alt = index % 2u64 == 1u64
+        let text_w = cw * 0.34
+        let img_maxw = cw * 0.61
+        let img_x = if alt { pad } else { pad + cw * 0.39 }
+        let text_x = if alt { pad + cw * 0.66 } else { pad }
+        let cy = h * 0.52
+        let title_line = title_size * 1.04
+        let copy_first = title_line + body_size * 1.6 + body_size * 0.82
+        let copy_adv = gal_para_h(mut c, copy, text_w, body_size)
+        let links_base_rel = copy_first + copy_adv + body_size * 0.95
+        let tail = if index == 0u64 { body_size * 0.9 + 46.0 } else { body_size * 0.35 }
+        let text_h = links_base_rel + tail
+        let text_top = cy - text_h * 0.5 + text_shift
+        let fit = gal_fit(mut c, img_id, img_maxw, h * 0.70)
+        let img_cx = img_x + img_maxw * 0.5
+        let img_cy = cy
+        let img_b = box(img_cx + fit.x, img_cy + fit.y, fit.w, fit.h)
+        save(mut c)
+        translate(mut c, img_cx, img_cy + img_shift)
+        rotate(mut c, tilt)
+        scale(mut c, sx, sy)
+        translate(mut c, -img_cx, -img_cy)
+        gal_shot(mut c, img_id, img_b, alpha, 12.0)
+        restore(mut c)
+        gal_hit(mut hits, img_cx - img_b.w * sx * 0.5, img_cy + img_shift - img_b.h * sy * 0.5, img_b.w * sx, img_b.h * sy, 10u64)
+        let _ = fitted(mut c, title, text_x, text_top + title_line * 0.78, text_w, title_size, dye, 0)
+        let next_y = paragraph(mut c, copy, text_x, text_top + copy_first, text_w, body_size, 0xedfff8, 0)
+        let link_y = next_y + body_size * 0.95
+        let gw = link(mut c, s, mut hits, 34u64 + index, "GitHub", text_x, link_y, body_size, 0xedfff8)
+        if index == 0u64 {
+            let _ = link(mut c, s, mut hits, 41u64, "Review screen", text_x + gw + 22.0, link_y, body_size, 0xedfff8)
+            let btn_y = link_y + body_size * 0.9
+            let btn_w = std.f64.min(text_w, std.f64.max(180.0, measure(c, "Try the coffee demo", 16.0, BOLD) + 52.0))
+            pill(mut c, s, mut hits, 11u64, "Try the coffee demo", box(text_x, btn_y, btn_w, 46.0), dye)
+        }
+    }
+}
+
+priv fn project_nav(mut c:Canvas, s: State, mut hits: Vec<Hit>) {
+    if s.modal > 0 { return }
+    let is_c = compact(s)
+    let cur: u64 = if s.project > 5u64 { 5u64 } else { s.project }
+    let pad = if is_c { 6.0 } else { 8.0 }
+    let link_pad = if is_c { 4.0 } else { 5.0 }
+    let gap = if is_c { 4.0 } else { 8.0 }
+    let item_h = if is_c { 44.0 } else { 48.0 }
+    let thumb_w = if is_c { 32.0 } else { 58.0 }
+    let thumb_h = if is_c { 32.0 } else { 38.0 }
+    let label_size = if is_c { 13.0 } else { 17.0 }
+    let top = if is_c { 10.0 } else { 16.0 }
+    let base_w = thumb_w + link_pad * 2.0
+    let label_gap = if is_c { 4.0 } else { 6.0 }
+    let label_pad_r = if is_c { 3.0 } else { 6.0 }
+    let active_name = gal_name(cur)
+    let label_w = measure(c, active_name, label_size, BOLD)
+    let active_w = base_w + label_gap + label_w + label_pad_r
+    let total_active = pad * 2.0 + base_w * 6.0 + gap * 5.0 + (active_w - base_w)
+    let total_plain = pad * 2.0 + base_w * 6.0 + gap * 5.0
+    let show_label = total_active <= s.w - 12.0
+    let total_w = if show_label { total_active } else { total_plain }
+    let nav_h = item_h + pad * 2.0
+    let nx = (s.w - total_w) * 0.5
+    let ny = top
+    fill(mut c, box(nx, ny, total_w, nav_h), 15.0, 0x03151a, 0.96)
+    let x = nx + pad
+    for i in 0u64..6u64 {
+        let active = i == cur
+        let iw = if active && show_label { active_w } else { base_w }
+        let iy = ny + pad
+        let ib = box(x, iy, iw, item_h)
+        let bg = if active { 0xff906c } else { 0x17343c }
+        fill(mut c, ib, 10.0, bg, 1.0)
+        let tb = box(x + link_pad, iy + (item_h - thumb_h) * 0.5, thumb_w, thumb_h)
+        begin_clip(mut c, tb, 6.0)
+        crop_image(mut c, 13u64 + i, tb, 1.0)
+        end_clip(mut c)
+        if active && show_label {
+            text(mut c, gal_name(i), tb.x + thumb_w + label_gap, iy + item_h * 0.5 + label_size * 0.35, label_size, BOLD, 0x041927, 1.0, 0)
+        }
+        gal_hit(mut hits, ib.x, ib.y, ib.w, ib.h, 14u64 + i)
+        x += iw + gap
+    }
+}
+
+priv fn overlay(mut c:Canvas, s: State, mut hits: Vec<Hit>) {
+    if s.modal == 0u64 { return }
+    hits.clear()
+    if s.modal == 1u64 {
+        let proj: u64 = if s.project > 5u64 { 5u64 } else { s.project }
+        gal_viewer(mut c, s, mut hits, 13u64 + proj, gal_name(proj), gal_dye(proj))
+    } else if s.modal == 2u64 {
+        gal_coffee(mut c, s, mut hits)
+    } else if s.modal == 3u64 {
+        gal_share(mut c, s, mut hits)
+    } else if s.modal == 4u64 {
+        gal_legal(mut c, s, mut hits, true)
+    } else if s.modal == 5u64 {
+        gal_legal(mut c, s, mut hits, false)
+    } else if s.modal == 6u64 {
+        gal_viewer(mut c, s, mut hits, 36u64, "Richmod - Review screen", 0xffc18d)
+    }
+}

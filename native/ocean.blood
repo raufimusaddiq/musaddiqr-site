@@ -1,0 +1,318 @@
+namespace reef
+
+priv const OCEAN_TAU: f64 = 6.283185307179586
+priv const OCEAN_PI: f64 = 3.141592653589793
+priv const OCEAN_BG: u32 = 0x041929
+priv const OCEAN_DARK: u32 = 0x010b15
+priv const OCEAN_TINT_BOTTOM: u32 = 0x02141c
+priv const OCEAN_LIGHT: u32 = 0xa9eeff
+
+priv struct OceanReef {
+    t: f64
+    dep: f64
+    portrait: bool
+    aspect: f64
+    span: f64
+    cover: f64
+    camera: f64
+    pass: f64
+    dx: f64
+    dy: f64
+    ending: f64
+    mouse_x: f64
+    mouse_y: f64
+    w: f64
+    h: f64
+}
+
+priv fn ocean(mut c:Canvas, s: State) {
+    let w = s.w
+    let h = s.h
+    if w <= 0.0 || h <= 0.0 { return }
+    let dep = ocean_departure(s)
+    if dep <= 0.0001 {
+        ocean_opening(mut c, s, 0.0)
+        return
+    }
+    let t = s.phase * OCEAN_TAU
+    let progress = if s.sonar {1.0} else {ocean_progress(s)}
+    let focus = smooth(progress)
+    let ending = ocean_ending(s)
+    let depth = if s.sonar {2.3} else {ocean_depth(s, focus)}
+    let plate_tall = w / h < 0.91
+    let day = if plate_tall { 4 } else { 3 }
+    let night = if plate_tall { 6 } else { 5 }
+    let dive = smooth(clamp01((depth - 0.04) / 1.12)) * (1.0 - ending)
+    fill(mut c, box(0.0, 0.0, w, h), 0.0, OCEAN_BG, 1.0)
+    if dive >= 0.999 {
+        ocean_layer(mut c, night, 1.0, 1.32, dive, t, progress, s)
+    } else if dive <= 0.001 {
+        ocean_layer(mut c, day, 1.0, 0.62, dive, t, progress, s)
+    } else {
+        ocean_layer(mut c, day, 1.0, 0.62, dive, t, progress, s)
+        ocean_layer(mut c, night, dive, 1.32, dive, t, progress, s)
+    }
+    let veil = focus * (1.0 - ending)
+    if veil > 0.002 { ocean_tint(mut c, s, veil) }
+    ocean_darken(mut c, s, dep)
+    ocean_light(mut c, s, 1.0 - dive)
+    ocean_reef(mut c, s, t, dep, focus, ending, depth, progress)
+    ocean_particles(mut c, s, t, depth)
+    if dep < 0.999 { ocean_opening(mut c, s, dep) }
+}
+
+priv fn ocean_departure(s: State) -> f64 {
+    if s.leave > 0.0 { clamp01(s.leave) } else if s.opening { 0.0 } else { 1.0 }
+}
+
+priv fn ocean_progress(s: State) -> f64 {
+    clamp01((s.scroll - 0.45) / 0.55)
+}
+
+priv fn ocean_ending(s: State) -> f64 {
+    let contact = last_page(s)
+    smooth(clamp01((s.scroll - (contact - 0.72)) / 0.72))
+}
+
+priv fn ocean_depth(s: State, focus: f64) -> f64 {
+    if s.reduced {
+        if focus > 0.5 { 2.3 } else { 0.0 }
+    } else {
+        s.scroll
+    }
+}
+
+priv fn ocean_frac(x: f64) -> f64 {
+    let r = x - std.f64.floor(x)
+    if r < 0.0 { r + 1.0 } else { r }
+}
+
+priv fn ocean_chapter_color(s: State) -> u32 {
+    let cols: [u32; 8] = [0x12a1bc, 0xff8246, 0xfdd38e, 0x36b3fa, 0xbadd51, 0x53d8a3, 0xed5684, 0x137f99]
+    let ch = std.f64.max(0.0, std.f64.min(7.0, s.scroll - 1.0))
+    let k = (ch + 0.5).to_u64()
+    cols[if k > 7 { 7 } else { k }]
+}
+
+priv fn ocean_layer(mut c:Canvas, id: u64, weight: f64, z: f64, dive: f64, t: f64, progress: f64, s: State) {
+    if weight <= 0.001 { return }
+    let sc = 1.105 + 0.05 * std.f64.sin(progress * OCEAN_PI) + 0.038 * dive * z
+    let bw = s.w * sc
+    let bh = s.h * sc
+    let x = s.w * (0.5 - s.yaw * 0.067 * z + 0.009 * std.f64.sin(t * 2.0)) - 0.5 * bw
+    let y = s.h * (0.5 - s.tilt * 0.05 * z - 0.031 * dive + 0.006 * std.f64.cos(t)) - 0.5 * bh
+    picture(mut c, id, box(x, y, bw, bh), weight)
+}
+
+priv fn ocean_tint(mut c:Canvas, s: State, alpha: f64) {
+    let col = ocean_chapter_color(s)
+    let w = s.w
+    let h = s.h
+    let split = std.f64.floor(h * 0.48)
+    for i in 0..split.to_u64() {
+        let y0 = i.to_f64()
+        let y1 = y0 + 1.0
+        let f = (i.to_f64() + 0.5) / split
+        fill(mut c, box(0.0, y0, w, y1 - y0), 0.0, col, alpha * 0.447 * (1.0 - f))
+    }
+    let rest = h - split
+    for i in 0..rest.to_u64() {
+        let y0 = split + i.to_f64()
+        let y1 = y0 + 1.0
+        let f = (i.to_f64() + 0.5) / rest
+        fill(mut c, box(0.0, y0, w, y1 - y0), 0.0, OCEAN_TINT_BOTTOM, alpha * 0.467 * f)
+    }
+}
+
+priv fn ocean_dark_alpha(f: f64, dep: f64) -> f64 {
+    if f < 0.21 {
+        0.77 * dep + (0.27 - 0.77) * dep * (f / 0.21)
+    } else if f < 0.55 {
+        0.27 * dep + 0.26 * dep * ((f - 0.21) / 0.34)
+    } else {
+        0.53 * dep + (0.36 - 0.53 * dep) * ((f - 0.55) / 0.45)
+    }
+}
+
+priv fn ocean_darken(mut c:Canvas, s: State, dep: f64) {
+    for i in 0..s.h.to_u64() {
+        let y0 = i.to_f64()
+        let y1 = y0 + 1.0
+        let f = (i.to_f64() + 0.5) / s.h
+        fill(mut c, box(0.0, y0, s.w, y1 - y0), 0.0, OCEAN_DARK, ocean_dark_alpha(f, dep))
+    }
+}
+
+priv fn ocean_light(mut c:Canvas, s: State, strength: f64) {
+    if strength <= 0.01 { return }
+    let w = s.w
+    let h = s.h
+    let tm = s.time
+    for i in 0..6 {
+        let fi = i.to_f64()
+        let flick = std.f64.sin(tm * 0.37 + fi * 1.7)
+        let a = strength * (0.014 + 0.014 * flick * flick)
+        let x0 = w * (0.14 + 0.145 * fi) + std.f64.sin(tm * 0.19 + fi * 1.3) * w * 0.018 - s.yaw * w * 0.05
+        let x1 = x0 + (fi - 2.5) * w * 0.065 + std.f64.sin(tm * 0.27 + fi * 2.3) * w * 0.022 - s.tilt * w * 0.045
+        let y1 = h * (0.58 + 0.12 * std.f64.sin(tm * 0.23 + fi * 2.1))
+        let swellv = std.f64.sin(tm * 0.31 + fi * 1.9)
+        let wd = h * (0.055 + 0.045 * swellv * swellv)
+        line(mut c, x0, -h * 0.06, x1, y1, wd, OCEAN_LIGHT, a)
+    }
+    for row in 0..4 {
+        let fr = row.to_f64()
+        let yb = h * (0.05 + 0.075 * fr)
+        let a = strength * 0.030 * (1.0 - 0.18 * fr)
+        for seg in 0..9 {
+            let fs = seg.to_f64()
+            let xa = w * fs / 9.0
+            let xb = w * (fs + 1.0) / 9.0
+            let ya = yb + h * 0.013 * std.f64.sin(xa / w * 9.0 + tm * 0.55 + fr * 1.7) + h * 0.004 * std.f64.sin(xa / w * 21.0 - tm * 0.37 + fr)
+            let yc = yb + h * 0.013 * std.f64.sin(xb / w * 9.0 + tm * 0.55 + fr * 1.7) + h * 0.004 * std.f64.sin(xb / w * 21.0 - tm * 0.37 + fr)
+            line(mut c, xa, ya, xb, yc, 1.8, 0xbff4ff, a)
+        }
+    }
+}
+
+priv fn ocean_reef(mut c:Canvas, s: State, t: f64, dep: f64, focus: f64, ending: f64, z: f64, progress: f64) {
+    let aspect = s.w / s.h
+    let portrait = compact(s)
+    let u = 1.0 / aspect
+    let opened = 1.0 - smooth(clamp01(dep))
+    let read = focus * (1.0 - ending)
+    let pass = if portrait {
+        smooth(clamp01(z / 0.75)) * (1.0 - ending)
+    } else {
+        std.f64.sin(progress * OCEAN_PI)
+    }
+    let shift = 0.015 * std.f64.sin(t * 2.0)
+    let dx = -s.yaw
+    let dy = -s.tilt
+    let zoom = 1.0 + 0.13 * pass
+    let span = std.f64.min(u, 0.96)
+    let cover = (1.0 - read * 0.84) * (1.0 - 0.5 * ending)
+    let camera = std.f64.sin(z * 0.85) * 0.043 * (1.0 - ending)
+    let r = OceanReef {
+        t: t
+        dep: dep
+        portrait: portrait
+        aspect: aspect
+        span: span
+        cover: cover
+        camera: camera
+        pass: pass
+        dx: dx
+        dy: dy
+        ending: ending
+        mouse_x: s.mx+0.5
+        mouse_y: s.my+0.5
+        w: s.w
+        h: s.h
+    }
+    let wash = (1.0 - read * 0.71) * (1.0 - 0.5 * ending)
+    let base = 1.038 + dy * 0.052 - 0.09 * pass
+    let shove = read * (0.14 + 0.085 * std.f64.sin(z * 1.37))
+    for sidei in 0..2 {
+        let side = if sidei == 0 { -1.0 } else { 1.0 }
+        let bank = if side < 0.0 { 0.0 } else { 1.0 }
+        let pos = bank + dx * 0.043 + camera + side * (shove - 0.08 * span)
+        let wid = span * if side < 0.0 { 0.62 } else { 0.765 }
+        let id = if side < 0.0 { 10 } else { 7 }
+        ocean_place(mut c, r, id, pos, base, wid, 1.17, 0.59, 0.47, wash, 0.075 * side, side, 1.17, side < 0.0)
+    }
+    ocean_school(mut c,r,0.73,if portrait {0.186} else {0.26},false,0.064,4,12,0.7)
+    ocean_school(mut c,r,0.205,if portrait {0.209} else {0.365},true,0.068,4,11,0.3)
+    let width = span * (if portrait { 0.77 } else { 0.604 }) * zoom
+    let spread = if portrait { 0.01 } else { 0.016 }
+    let nearbase = 1.09 + dy * 0.088 + shift * 0.25 - pass * 0.114
+    let off_neg = -(spread + shove - opened * 0.04) + dx * 0.097 + camera * 1.4
+    let off_pos = 1.0 + (spread + shove - opened * 0.04) + dx * 0.097 + camera * 1.4
+    ocean_place(mut c, r, 9, off_neg + 0.043, nearbase, width, 1.0, 0.97, 0.048, cover, 0.035 + s.tilt * 0.045, 2.0, 0.58, false)
+    ocean_place(mut c, r, 10, off_pos - 0.057, nearbase - 0.015, width * 1.035, 1.0, 1.0, 0.055, cover, -0.036, 0.75, 0.96, true)
+    let nearx = off_pos + dx * 0.052 + 0.097
+    ocean_place(mut c, r, 8, nearx, nearbase + 0.052, width * 0.79, 0.99, 1.0, 0.086, cover * 0.97, -0.05, 4.0, 0.48, true)
+    ocean_place(mut c, r, 7, off_neg - 0.075 + dx * 0.056, nearbase + 0.073, width * 0.73, 1.04, 1.02, 0.075, cover * 0.97, 0.09, 2.0, 1.36, false)
+    let low = if portrait { 0.768 } else { 0.612 }
+    ocean_school(mut c, r, 0.79, low, true, 0.097, 2, 11, 1.18)
+    ocean_school(mut c, r, 0.09, low + 0.042, false, 0.088, 2, 12, 1.34)
+}
+
+priv fn ocean_place(mut c:Canvas, r: OceanReef, id: u64, x: f64, y: f64, width: f64, aspect: f64, light: f64, fog: f64, opacity: f64, angle: f64, delay: f64, motion: f64, flip: bool) {
+    let ph = width * r.w / r.h / aspect
+    if opacity < 0.005 || y - ph > 1.2 || y < -0.2 || x + width < -0.1 || x - width > 1.1 { return }
+    let fade = if r.dep < 1.0 { smooth(clamp01((r.dep - 0.43) / 0.57)) } else { 1.0 }
+    let a = std.f64.min(1.0, opacity * fade * (1.0 - 0.69 * fog) * light)
+    if a <= 0.003 { return }
+    let fish = id == 11 || id == 12
+    let freq = if fish { 5.0 } else { 2.0 }
+    let pw = std.f64.abs(width) * r.w
+    let phpx = ph * r.h
+    let sx = if flip { -1.0 } else { 1.0 }
+    save(mut c)
+    translate(mut c, x * r.w, y * r.h)
+    rotate(mut c, angle + std.f64.sin(r.t * freq + delay) * 0.018 * motion)
+    scale(mut c, sx, 1.0)
+    picture(mut c, id, box(-pw * 0.5, -phpx, pw, phpx), a)
+    restore(mut c)
+}
+
+priv fn ocean_fin(mut c:Canvas, r: OceanReef, id: u64, x: f64, y: f64, length: f64, angle: f64, gap: f64, alpha: f64, flip: bool, dist: f64) {
+    ocean_place(mut c, r, id, x + r.dx * 0.056 * dist, y + r.dy * 0.046 * dist, length, 2.15, 1.03, 1.0 - dist, alpha, angle, gap, 1.0, flip)
+}
+
+priv fn ocean_school(mut c:Canvas, r: OceanReef, x: f64, y: f64, turn: bool, scale: f64, amount: u64, fish: u64, level: f64) {
+    let speed = if turn { 1.0 } else { -1.0 }
+    let dist = 0.68 + 0.2 * level
+    let t = r.t
+    let mx = x + speed * (0.11 * std.f64.sin(t + level) + 0.035 * std.f64.cos(t * 2.0 + level)) - 0.14 * r.camera
+    let my = y + std.f64.sin(t * 2.0 + level) * 0.035 - 0.23 * r.pass
+    for i in 0..amount {
+        let fi = i.to_f64()
+        let k = fi * 2.4
+        let len = scale * r.span * (1.0 - 0.39 * fi / amount.to_f64()) * (0.9 + 0.1 * std.f64.cos(k + 3.0 * t))
+        let basex = mx - speed * (fi * scale * r.span * 0.66) + std.f64.sin(2.0 * t + k) * 0.022
+        let px = if r.portrait {
+            basex
+        } else if x < 0.5 {
+            0.102 + 0.069 * std.f64.sin(t * 2.0 + level * 3.1) - speed * (fi - 1.0) * scale * r.span * 0.54 + 0.016 * std.f64.sin(2.0 * t + k)
+        } else {
+            0.899 + 0.055 * std.f64.cos(t * 2.0 + level * 3.0) - speed * (fi - 1.0) * scale * r.span * 0.55 + 0.016 * std.f64.sin(2.0 * t + k)
+        }
+        let py = my + std.f64.cos(k) * scale * r.span * r.aspect * 0.61 + fi * 0.007 + 0.013 * std.f64.sin(3.0 * t + k)
+        if r.portrait && r.ending > 0.2 && y > 0.45 {
+            continue
+        }
+        let ddx=px-r.mouse_x
+        let ddy=(py-r.mouse_y)/r.aspect
+        let repel=1.65*std.f64.exp(-55.0*(ddx*ddx+ddy*ddy))
+        ocean_fin(mut c, r, fish, px+repel*ddx, py+repel*ddy*r.aspect, len, 0.1 * std.f64.cos(2.0 * t + k) + 0.14 * speed, 2.0 * fi + level, r.cover * 0.90, !turn, dist)
+    }
+}
+
+priv fn ocean_particles(mut c:Canvas, s: State, t: f64, z: f64) {
+    for n in 0..98 {
+        let fi = n.to_f64()
+        let x = ocean_frac(fi * 0.61803399 + 0.024 * std.f64.sin(t + fi) - s.yaw * 0.055) * s.w
+        let y = ocean_frac(fi * 0.38335 - 3.0 * s.phase + 0.019 * std.f64.cos(t * 2.0 + fi) - 0.076 * z - s.tilt * 0.084 + 10.0) * s.h
+        let a = 0.14 + 0.14 * std.f64.sin(fi + t)
+        dot(mut c, x, y, 0.6 + (n % 7).to_f64() * 0.16, 0xacecf7, a)
+    }
+}
+
+priv fn ocean_opening(mut c:Canvas, s: State, dep: f64) {
+    let w = s.w
+    let h = s.h
+    let t = s.phase * OCEAN_TAU
+    let dissolve = smooth(clamp01(dep))
+    let bg = 1.0 - smooth(clamp01((dep - 0.11) / 0.8))
+    if bg > 0.003 {
+        let sc = 1.024 + 0.012 * std.f64.sin(t) + 0.61 * dissolve
+        let plate = if w / h < 0.91 { 1 } else { 0 }
+        save(mut c)
+        translate(mut c, w * (0.5 - 0.039 * s.yaw), h * (0.5 - 0.036 * s.tilt))
+        scale(mut c, sc, sc)
+        picture(mut c, plate, box(-w * 0.5, -h * 0.5, w, h), bg)
+        restore(mut c)
+    }
+    paint_ray(mut c,s,dep)
+}

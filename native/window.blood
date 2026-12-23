@@ -1,0 +1,373 @@
+namespace reef
+
+@derive(Copy)
+priv struct Screen {
+    window:u32
+    gc:u32
+    back:u32
+    root:u32
+    depth:u8
+    limit:u64
+    close:u32
+    clipboard:u32
+    utf8:u32
+    targets:u32
+}
+
+priv fn request(mut q:std.bytes.Bytes,op:u8,arg:u8,size:u64) {
+    q.clear()
+    q.push_byte(op)
+    q.push_byte(arg)
+    q.push_u16_le((size/4).to_u16())
+}
+
+priv fn align4(n:u64) -> u64 { (n+3)/4*4 }
+
+priv fn cookie(path:str,number:str) -> Vec<u8> needs {std.sys.Fs} {
+    let b=std.sys.Fs.read(path) ?? {return []}
+    let i:u64=0
+    while i+2<=b.len() {
+        let family=be(b,i)
+        i+=2
+        let ok=family==256 || family==65535
+        for j in 0..4 {
+            if i+2>b.len() {return []}
+            let n=be(b,i)
+            i+=2
+            if i+n>b.len() {return []}
+            if j==1 && n>0 {
+                let value=std.text.from_utf8_slice(b.view_of()[i..i+n]) ?? ""
+                if value!=number {ok=false}
+            }
+            if j==2 {
+                let name=std.text.from_utf8_slice(b.view_of()[i..i+n]) ?? ""
+                if name!="MIT-MAGIC-COOKIE-1" {ok=false}
+            }
+            if j==3 && ok && n==16 {return b.slice(i,i+n)}
+            i+=n
+        }
+    }
+    []
+}
+
+priv fn read_n(fd:std.os.Fd,n:u64) -> std.bytes.Bytes needs {std.sys.Net} fails {std.sys.IoError} {
+    let q=std.bytes.Bytes.with_capacity(n)
+    while q.len()<n {
+        let left=n-q.len()
+        if std.sys.Net.recv_upto(fd,mut q,left)?==0 {break}
+    }
+    q
+}
+
+priv fn atom(fd:std.os.Fd,name:str) -> u32 needs {std.sys.Net} fails {std.sys.IoError} {
+    let size=8+align4(name.len())
+    let q=std.bytes.Bytes.with_capacity(size)
+    request(mut q,16,0,size)
+    q.push_u16_le(name.len().to_u16())
+    q.push_u16_le(0)
+    q.push_str(name)
+    q.resize(size,0)
+    std.sys.Net.send(fd,q.view_of())?
+    let answer=read_n(fd,32)?
+    if answer.len()!=32 || answer.view_of()[0]!=1 {return 0}
+    std.bytes.load_u32_le(answer.view_of(),8)
+}
+
+priv fn property(mut q:std.bytes.Bytes,id:u32,prop:u32,kind:u32,fmt:u8,count:u64) {
+    request(mut q,18,0,24+align4(count*(fmt.to_u64()/8)))
+    q.push_u32_le(id)
+    q.push_u32_le(prop)
+    q.push_u32_le(kind)
+    q.push_u32_le(fmt.to_u32())
+    q.push_u32_le(count.to_u32())
+}
+
+priv fn connect_display(fd:std.os.Fd,secret:Vec<u8>,mut s:State) -> Option<Screen> needs {std.sys.Net} fails {std.sys.IoError} {
+    let q=std.bytes.Bytes.new()
+    q.push_u16_le(108)
+    q.push_u16_le(11)
+    q.push_u16_le(0)
+    q.push_u16_le(if secret.is_empty() {0} else {18})
+    q.push_u16_le(secret.len().to_u16())
+    q.push_u16_le(0)
+    if !secret.is_empty() {
+        q.push_str("MIT-MAGIC-COOKIE-1")
+        q.push_u16_le(0)
+        q.push_bytes(secret)
+    }
+    std.sys.Net.send(fd,q.view_of())?
+    let head=read_n(fd,8)?
+    if head.len()!=8 || head.view_of()[0]!=1 {return .None}
+    let size=std.bytes.load_u16_le(head.view_of(),6).to_u64()*4
+    let setup=read_n(fd,size)?
+    let b=setup.view_of()
+    if b.len()!=size || size<72 || b[22]!=0 {return .None}
+    let base=std.bytes.load_u32_le(b,4)
+    let mask=std.bytes.load_u32_le(b,8)
+    let limit=std.bytes.load_u16_le(b,18).to_u64()*4
+    let start=32+align4(std.bytes.load_u16_le(b,16).to_u64())
+    let offset=start+b[21].to_u64()*8
+    if offset+40>size || (mask&3)!=3 || limit<32768 {return .None}
+    let root=std.bytes.load_u32_le(b,offset)
+    let depth=b[offset+38]
+    let compatible=false
+    for i in 0..b[21].to_u64() {
+        if b[start+i*8]==depth && b[start+i*8+1]==32 {compatible=true}
+    }
+    if !compatible || depth!=24 {return .None}
+    let protocols=atom(fd,"WM_PROTOCOLS")?
+    let sc=Screen{
+        window:base+1,gc:base+2,back:base+3,root,depth,limit,
+        close:atom(fd,"WM_DELETE_WINDOW")?,
+        clipboard:atom(fd,"CLIPBOARD")?,
+        utf8:atom(fd,"UTF8_STRING")?,
+        targets:atom(fd,"TARGETS")?
+    }
+    let w=std.num.min(1280u16,std.bytes.load_u16_le(b,offset+20))
+    let h=std.num.min(800u16,std.bytes.load_u16_le(b,offset+22))
+    s.w=w.to_f64()
+    s.h=h.to_f64()
+    request(mut q,1,0,40)
+    q.push_u32_le(sc.window)
+    q.push_u32_le(sc.root)
+    q.push_u32_le(0)
+    q.push_u16_le(w)
+    q.push_u16_le(h)
+    q.push_u16_le(0)
+    q.push_u16_le(1)
+    q.push_u32_le(0)
+    q.push_u32_le(0x802)
+    q.push_u32_le(0x041927)
+    q.push_u32_le(0x2804d)
+    std.sys.Net.send(fd,q.view_of())?
+    request(mut q,55,0,20)
+    q.push_u32_le(sc.gc)
+    q.push_u32_le(sc.window)
+    q.push_u32_le(0x10000)
+    q.push_u32_le(0)
+    std.sys.Net.send(fd,q.view_of())?
+    let title="Raufi Musaddiq - Caldera Reef"
+    property(mut q,sc.window,39,31,8,title.len())
+    q.push_str(title)
+    q.resize(24+align4(title.len()),0)
+    std.sys.Net.send(fd,q.view_of())?
+    property(mut q,sc.window,protocols,4,32,1)
+    q.push_u32_le(sc.close)
+    std.sys.Net.send(fd,q.view_of())?
+    request(mut q,8,0,8)
+    q.push_u32_le(sc.window)
+    std.sys.Net.send(fd,q.view_of())?
+    .Some(sc)
+}
+
+priv fn back_buffer(fd:std.os.Fd,sc:Screen,w:u64,h:u64,replace:bool) needs {std.sys.Net} fails {std.sys.IoError} {
+    let q=std.bytes.Bytes.with_capacity(16)
+    if replace {
+        request(mut q,54,0,8)
+        q.push_u32_le(sc.back)
+        std.sys.Net.send(fd,q.view_of())?
+    }
+    request(mut q,53,sc.depth,16)
+    q.push_u32_le(sc.back)
+    q.push_u32_le(sc.window)
+    q.push_u16_le(w.to_u16())
+    q.push_u16_le(h.to_u16())
+    std.sys.Net.send(fd,q.view_of())?
+}
+
+priv fn present(fd:std.os.Fd,sc:Screen,c:Canvas,mut q:std.bytes.Bytes) needs {std.sys.Net} fails {std.sys.IoError} {
+    let rows=(sc.limit-24)/(4*c.w)
+    let y:u64=0
+    while y<c.h {
+        let n=std.num.min(rows,c.h-y)
+        let size=24+n*c.w*4
+        request(mut q,72,2,size)
+        q.push_u32_le(sc.back)
+        q.push_u32_le(sc.gc)
+        q.push_u16_le(c.w.to_u16())
+        q.push_u16_le(n.to_u16())
+        q.push_u16_le(0)
+        q.push_u16_le(y.to_u16())
+        q.push_byte(0)
+        q.push_byte(sc.depth)
+        q.push_u16_le(0)
+        q.resize(size,0)
+        let bytes=q.slice_mut(24,size)
+        let start=y*c.w
+        for i in 0..n*c.w {std.bytes.store_u32_le_slice(mut bytes,i*4,c.buf[start+i])}
+        std.sys.Net.send(fd,q.view_of())?
+        y+=n
+    }
+    request(mut q,62,0,28)
+    q.push_u32_le(sc.back)
+    q.push_u32_le(sc.window)
+    q.push_u32_le(sc.gc)
+    q.push_u32_le(0)
+    q.push_u32_le(0)
+    q.push_u16_le(c.w.to_u16())
+    q.push_u16_le(c.h.to_u16())
+    std.sys.Net.send(fd,q.view_of())?
+}
+
+priv fn own_clipboard(fd:std.os.Fd,sc:Screen) needs {std.sys.Net} fails {std.sys.IoError} {
+    let q=std.bytes.Bytes.new()
+    request(mut q,22,0,16)
+    q.push_u32_le(sc.window)
+    q.push_u32_le(sc.clipboard)
+    q.push_u32_le(0)
+    std.sys.Net.send(fd,q.view_of())?
+}
+
+priv fn answer_selection(fd:std.os.Fd,sc:Screen,e:[u8],value:str) needs {std.sys.Net} fails {std.sys.IoError} {
+    let q=std.bytes.Bytes.new()
+    let requester=std.bytes.load_u32_le(e,12)
+    let target=std.bytes.load_u32_le(e,20)
+    let prop=std.bytes.load_u32_le(e,24)
+    if prop==0 {prop=target}
+    if target==sc.targets {
+        property(mut q,requester,prop,4,32,3)
+        q.push_u32_le(sc.targets)
+        q.push_u32_le(sc.utf8)
+        q.push_u32_le(31)
+    } else if target==31 || target==sc.utf8 {
+        property(mut q,requester,prop,target,8,value.len())
+        q.push_str(value)
+        q.resize(24+align4(value.len()),0)
+    } else {prop=0}
+    if prop!=0 {std.sys.Net.send(fd,q.view_of())?}
+    request(mut q,25,0,44)
+    q.push_u32_le(requester)
+    q.push_u32_le(0)
+    q.push_u32_le(31)
+    q.push_u32_le(std.bytes.load_u32_le(e,4))
+    q.push_u32_le(requester)
+    q.push_u32_le(sc.clipboard)
+    q.push_u32_le(target)
+    q.push_u32_le(prop)
+    q.push_u64_le(0)
+    std.sys.Net.send(fd,q.view_of())?
+}
+
+priv fn physical_key(k:u8) -> i32 {
+    match k {
+        39=>115, 12=>51, 13=>52, 14=>53, 15=>54, 9=>27, 36=>13, 65=>32, 33=>112, 27=>114, 54=>99, 26=>101,
+        10=>49, 11=>50, 110=>1073741898, 115=>1073741901,
+        111=>1073741906, 116=>1073741905, 113=>1073741904, 114=>1073741903,
+        112=>1073741899, 117=>1073741902, _=>0
+    }
+}
+
+priv fn handle_event(mut s:State,hits:Vec<Hit>,e:[u8]) -> u64 {
+    let tag=e[0]&127
+    if tag==2 {return key(mut s,physical_key(e[1]))}
+    if tag==4 || tag==5 || tag==6 {
+        let x=std.bytes.load_u16_le(e,24).to_f64()
+        let y=std.bytes.load_u16_le(e,26).to_f64()
+        if x>=32768.0 {x-=65536.0}
+        if y>=32768.0 {y-=65536.0}
+        pointer(mut s,x,y)
+        if tag==5 && e[1]==1 {s.drag=false}
+        if tag==4 && e[1]==1 {
+            let id=hit(hits,x,y)
+            if id==40 {seek_tide(mut s,hits,x)}
+            return id
+        }
+        if tag==4 && !s.sonar && s.modal==0 && (e[1]==4 || e[1]==5) {
+            scroll_by(mut s,if e[1]==4 {-0.25} else {0.25})
+        }
+    }
+    0
+}
+
+priv fn live(fd:std.os.Fd,sc:Screen,mut s:State,mut c:Canvas) -> u8 needs {std.sys.Net,std.sys.Process,std.sys.Clock} fails {std.sys.IoError} {
+    let hits=Vec.with_capacity<Hit>(32)
+    let frame=std.bytes.Bytes.with_capacity(sc.limit)
+    let clipboard=""
+    let prev=std.perf.now_ns()
+    let dirty=true
+    let hidden=false
+    back_buffer(fd,sc,c.w,c.h,false)?
+    while !s.quit {
+        let idle=hidden || (!dirty && (s.modal!=0 || ((s.reduced || s.paused) && std.f64.abs(s.target-s.scroll)<0.0001)) && s.toast<=0.0)
+        let first=true
+        while (first && idle) || std.sys.Net.readable(fd)?>=32 {
+            first=false
+            let packet=read_n(fd,32)?
+            if packet.len()<32 {return 0}
+            let e=packet.view_of()
+            let tag=e[0]&127
+            if tag==0 {return 6}
+            if tag==33 && std.bytes.load_u32_le(e,12)==sc.close {return 0}
+            if tag==17 {return 0}
+            if tag==18 {hidden=true}
+            if tag==19 {hidden=false}
+            if tag==30 {answer_selection(fd,sc,e,clipboard)?}
+            if tag==22 {
+                let old=last_page(s)
+                let w=std.bytes.load_u16_le(e,20).to_u64()
+                let h=std.bytes.load_u16_le(e,22).to_u64()
+                if w>0 && h>0 && w<=4096 && h<=4096 {
+                    s.w=w.to_f64()
+                    s.h=h.to_f64()
+                    if s.target>=old-2.0 {
+                        s.target+=last_page(s)-old
+                        s.scroll=s.target
+                    }
+                }
+            }
+            let id=handle_event(mut s,hits,e)
+            if id==28 || id==29 {
+                clipboard=address(s,id)
+                own_clipboard(fd,sc)?
+            } else if id>=30 && id<=39 {
+                let cmd=std.sys.command("xdg-open")
+                std.sys.arg(mut cmd,address(s,id))
+                let result:Option<std.sys.Output>=try std.sys.Process.run(cmd)
+                if result.is_none() {
+                    clipboard=address(s,id)
+                    own_clipboard(fd,sc)?
+                    s.toast=2.0
+                }
+            }
+            if id>=2 && id<=6 && s.opening {action(mut s,1)}
+            action(mut s,id)
+            dirty=true
+        }
+        if hidden {continue}
+        if c.w!=s.w.to_u64() || c.h!=s.h.to_u64() {
+            resize(mut c,s.w.to_u64(),s.h.to_u64())
+            back_buffer(fd,sc,c.w,c.h,true)?
+        }
+        let now=std.perf.now_ns()
+        let dt=if idle {0.0} else {(now-prev).to_f64()*0.000000001}
+        prev=now
+        if s.modal==0 {step(mut s,dt)}
+        else {s.toast=std.f64.max(0.0,s.toast-dt)}
+        draw(mut c,s,mut hits)
+        present(fd,sc,c,mut frame)?
+        dirty=false
+        let ns=std.perf.now_ns()-now
+        if ns<16666667 {std.sys.Clock.sleep(std.time.nanos(16666667-ns))}
+    }
+    0
+}
+
+priv fn desktop(mut c:Canvas,mut s:State) -> u8 needs {std.sys.Fs,std.sys.Env,std.sys.Net,std.sys.Unix,std.sys.Process,std.sys.Clock,std.sys.Stdio} fails {std.sys.IoError} {
+    let display=std.sys.Env.var("DISPLAY") ?? ""
+    if !display.starts_with(":") {
+        std.sys.Stdio.write_out("A local X11 or XWayland display is required. Use --shot or --bench for headless operation.\n")?
+        return 4
+    }
+    let raw=display[1..display.len()].clone().split(".")
+    let id=std.num.parse_u64(raw[0]) ?? {return 4}
+    let path=std.sys.Env.var("XAUTHORITY") ?? std.path.join(std.sys.Env.var("HOME") ?? "",".Xauthority")
+    let secret=cookie(path,"$id")
+    let fd=std.sys.Unix.connect("/tmp/.X11-unix/X$id")?
+    defer std.sys.Net.close_quiet(move fd)
+    let .Some(sc)=connect_display(fd,secret,mut s)? else {
+        std.sys.Stdio.write_out("The local display did not accept a 24-bit TrueColor connection.\n")?
+        return 4
+    }
+    if c.w!=s.w.to_u64() || c.h!=s.h.to_u64() {resize(mut c,s.w.to_u64(),s.h.to_u64())}
+    live(fd,sc,mut s,mut c)?
+}
