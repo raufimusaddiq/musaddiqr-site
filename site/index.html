@@ -1,237 +1,161 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<script>
-  // Reset a reload before Chrome restores the old scroll offset. Fresh
-  // links and history navigation keep their intended section.
-  const navigation=performance.getEntriesByType('navigation')[0]
-  if(navigation?.type==='reload'){
-    history.scrollRestoration='manual'
-    history.replaceState(history.state,'',location.pathname+location.search)
-    scrollTo(0,0)
-    addEventListener('pageshow',()=>{
-      scrollTo(0,0)
-      requestAnimationFrame(()=>{history.scrollRestoration='auto'})
-    },{once:true})
-  }
-  if(!matchMedia('(prefers-reduced-motion: reduce)').matches && !location.hash && navigation?.type!=='back_forward'){
-    document.documentElement.classList.add('arriving')
-    setTimeout(()=>document.documentElement.classList.remove('arriving'),3000)
-  }
-</script>
-<title>Raufi Musaddiq · Backend and agent infrastructure engineer</title>
-<meta name="description" content="Backend engineer at DANA Indonesia. Explore Raufi’s financial software, native apps and tools for coding agents.">
-<link rel="canonical" href="https://musaddiqr.com/">
-<link rel="icon" href="/assets/manta.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/assets/manta-180.png">
-<link rel="preload" href="/assets/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/sections.css?v=f529ea0e95">
-<meta name="theme-color" content="#041927">
-<noscript><style>.rules canvas{background:var(--poster) center/contain no-repeat}</style></noscript>
-<link rel="preload" href="/assets/fonts/dela.woff2" as="font" type="font/woff2" crossorigin>
-<meta property="og:title" content="Raufi Musaddiq · Backend and agent infrastructure engineer">
-<meta property="og:site_name" content="musaddiqr.com">
-<meta property="og:type" content="profile">
-<meta property="og:description" content="Explore Raufi’s financial software, native desktop apps and tools for coding agents.">
-<meta property="og:url" content="https://musaddiqr.com/">
-<meta property="og:image" content="https://musaddiqr.com/assets/manta-og.jpg?v=f840106a79">
-<meta property="og:image:type" content="image/jpeg">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Raufi Musaddiq, backend engineer. A luminous coral manta glides through teal ocean contours.">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Raufi Musaddiq · Backend and agent infrastructure engineer">
-<meta name="twitter:description" content="Financial software, native desktop apps and tools for coding agents.">
-<meta name="twitter:image" content="https://musaddiqr.com/assets/manta-og.jpg?v=f840106a79">
-<meta name="twitter:image:alt" content="Raufi Musaddiq and a luminous coral manta against teal ocean contours.">
-<script type="module" src="/assets/sections.js?v=cd4c6ed3a2"></script>
+  <base href="/assets/blood-6ec039d7a781ce98/">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=auto">
+  <meta name="theme-color" content="#051b27">
+  <title>Raufi Musaddiq · Backend and agent infrastructure engineer</title>
+  <meta name="description" content="Backend engineer at DANA Indonesia. Explore Raufi’s financial software, native apps and tools for coding agents.">
+  <link rel="canonical" href="https://musaddiqr.com/">
+  <meta property="og:title" content="Raufi Musaddiq · Backend and agent infrastructure engineer">
+  <meta property="og:site_name" content="musaddiqr.com">
+  <meta property="og:type" content="profile">
+  <meta property="og:description" content="Explore Raufi’s financial software, native desktop apps and tools for coding agents.">
+  <meta property="og:url" content="https://musaddiqr.com/">
+  <meta property="og:image" content="https://musaddiqr.com/assets/manta-og.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Raufi Musaddiq, backend engineer. A luminous coral manta glides through teal ocean contours.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Raufi Musaddiq · Backend and agent infrastructure engineer">
+  <meta name="twitter:description" content="Financial software, native desktop apps and tools for coding agents.">
+  <meta name="twitter:image" content="https://musaddiqr.com/assets/manta-og.jpg">
+  <meta name="twitter:image:alt" content="Raufi Musaddiq and a luminous coral manta against teal ocean contours.">
+  <link rel="icon" href="art/manta-180.png">
+  <link rel="preload" href="art/dela.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="reef.css">
+  <script type="module" src="host/host.js"></script>
 </head>
 <body>
-<canvas id="underwater" aria-hidden="true"></canvas>
-<canvas id="world" aria-hidden="true"></canvas>
-<button id="enter" hidden aria-label="Enter Raufi Musaddiq’s portfolio"><span>Click or scroll ↓</span></button>
-<header>
-  <a href="#home" aria-label="Musaddiq home" class="logo"><svg xmlns="http://www.w3.org/2000/svg" viewBox="1 4 62 55" width="44" height="42" aria-hidden="true">
-  <path fill="#ff8063" d="M3 30Q12 17 24 17L29 9Q32 15 35 9L40 17Q52 17 61 30Q47 27 39 40L34 44Q31 50 39 57Q28 52 29 44L24 40Q16 27 3 30Z"/>
-  <path fill="#fff5dc" d="M9 27Q18 19 26 19L29 9Q32 15 35 9L38 19Q46 19 55 27Q41 23 32 40Q23 23 9 27Z"/>
-  <g fill="#06191e"><circle cx="23" cy="24" r="3.5"/><circle cx="41" cy="24" r="3.5"/></g>
-  <g fill="#62f8ef"><circle cx="23" cy="24" r="1.6"/><circle cx="41" cy="24" r="1.6"/></g>
-</svg>Musaddiq.</a>
-  <nav aria-label="Main"><a href="#work">Work</a><a href="#agents">Agents</a><a href="#about">About</a><a href="#contact">Contact ↗</a></nav>
-</header>
-<main id="home">
-  <div class="flight"><section class="hero">
-    <div class="intro">
-      <h1>Raufi<br>Musaddiq</h1>
+  <noscript><a href="/#work">Read the portfolio</a></noscript>
+  <a class="skip" href="/#work">Skip to selected work</a>
+  <main id="surface" aria-label="Raufi Musaddiq’s interactive portfolio" data-capture-scroll="true">
+    <canvas id="back">Raufi Musaddiq’s interactive reef. Use the text edition for the full portfolio.</canvas>
+    <canvas id="labels"></canvas>
+    <div id="access"></div>
+    <div id="signature">
+      <h1 aria-label="Raufi Musaddiq"><span>R</span><span>a</span><span>u</span><span>f</span><span>i</span><br><span>M</span><span>u</span><span>s</span><span>a</span><span>d</span><span>d</span><span>i</span><span>q</span></h1>
+    </div>
+  </main>
+  <div hidden><span id="status"></span><span id="stats"></span></div>
+  <section id="error" hidden></section>
+  <nav aria-label="External links">
+    <a id="link28" href="art/musaddiqr-story.jpg" target="_blank" rel="noopener noreferrer">Open image</a>
+    <a id="link30" href="https://github.com/raufimusaddiq" target="_blank" rel="noopener noreferrer">GitHub</a>
+    <a id="link31" href="https://raufimusaddiq.github.io/resume.pdf" target="_blank" rel="noopener noreferrer">Résumé</a>
+    <a id="link32" href="https://www.linkedin.com/in/raufi-musaddiq" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+    <!--email_off--><a id="link33" href="mailto:raufi@musaddiqr.com" target="_blank" rel="noopener noreferrer">Email Raufi</a><!--/email_off-->
+    <a id="link34" href="https://github.com/raufimusaddiq/richmod" target="_blank" rel="noopener noreferrer">richmod on GitHub</a>
+    <a id="link35" href="https://github.com/raufimusaddiq/lightitup" target="_blank" rel="noopener noreferrer">lightitup on GitHub</a>
+    <a id="link36" href="https://github.com/raufimusaddiq/chatz" target="_blank" rel="noopener noreferrer">chatz on GitHub</a>
+    <a id="link37" href="https://github.com/raufimusaddiq/literouter" target="_blank" rel="noopener noreferrer">literouter on GitHub</a>
+    <a id="link38" href="https://github.com/raufimusaddiq/agenticform" target="_blank" rel="noopener noreferrer">agenticform on GitHub</a>
+    <a id="link39" href="https://github.com/raufimusaddiq/sorot" target="_blank" rel="noopener noreferrer">sorot on GitHub</a>
+  </nav>
+  <details>
+    <summary>Links</summary>
+    <a href="art/musaddiqr-story.jpg" target="_blank" rel="noopener noreferrer">Open image</a>
+    <a href="https://github.com/raufimusaddiq" target="_blank" rel="noopener noreferrer">GitHub</a>
+    <a href="https://raufimusaddiq.github.io/resume.pdf" target="_blank" rel="noopener noreferrer">Résumé</a>
+    <a href="https://www.linkedin.com/in/raufi-musaddiq" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+    <!--email_off--><a href="mailto:raufi@musaddiqr.com" target="_blank" rel="noopener noreferrer">Email Raufi</a><!--/email_off-->
+    <a href="https://github.com/raufimusaddiq/richmod" target="_blank" rel="noopener noreferrer">richmod on GitHub</a>
+    <a href="https://github.com/raufimusaddiq/lightitup" target="_blank" rel="noopener noreferrer">lightitup on GitHub</a>
+    <a href="https://github.com/raufimusaddiq/chatz" target="_blank" rel="noopener noreferrer">chatz on GitHub</a>
+    <a href="https://github.com/raufimusaddiq/literouter" target="_blank" rel="noopener noreferrer">literouter on GitHub</a>
+    <a href="https://github.com/raufimusaddiq/agenticform" target="_blank" rel="noopener noreferrer">agenticform on GitHub</a>
+    <a href="https://github.com/raufimusaddiq/sorot" target="_blank" rel="noopener noreferrer">sorot on GitHub</a>
+  </details>
+  <article class="read" aria-label="Raufi Musaddiq’s portfolio in reading mode">
+    <header>
+      <h1>Raufi Musaddiq</h1>
       <p>Backend engineer at DANA Indonesia. I build financial software, desktop apps and tools for coding agents.</p>
-      <a class="enter" href="#work">Selected work <span>↓</span></a>
-    </div>
-    <div class="transport">
-      <a href="https://github.com/raufimusaddiq">GitHub ↗</a>
-      <a href="https://raufimusaddiq.github.io/resume.pdf">Résumé ↗</a>
-      <a class="share" href="/assets/musaddiqr-story.jpg?v=7a397feeae" download>Share</a>
-    </div>
-  </section></div>
-  <section id="work" class="wrap" aria-label="Project gallery" tabindex="-1">
-    <h2>Selected work</h2>
-    <div class="gallery">
-      <nav aria-label="Projects">
-        <a href="#richmod">Richmod</a><a href="#lightitup">LightItUp</a><a href="#chatz">Chatz</a>
-        <a href="#literouter">LiteRouter</a><a href="#agenticform">Agenticform</a><a href="#sorot">Sorot</a>
+      <nav aria-label="Reading mode">
+        <a href="/#work">Work</a>
+        <a href="/#agents">Agents</a>
+        <a href="/#about">About</a>
+        <a href="/#contact">Contact</a>
+        <a href="/">Back to reef</a>
       </nav>
-      <div class="reel">
-        <article id="richmod">
-          <img src="/assets/richmod.webp" alt="Richmod’s dark household dashboard with an orange balance graph and spending breakdown" loading="lazy">
-          <h3>Richmod</h3>
-          <p>A household ledger that reads email, Telegram messages and documents. When it can’t decide where an expense belongs, it asks the family. Go code owns the balance.</p>
-          <a href="https://github.com/raufimusaddiq/richmod">GitHub ↗</a> · <a href="/assets/inbox.webp">Review screen ↗</a>
-          <button id="play" hidden>Try the coffee demo</button>
-          <dialog id="review" aria-labelledby="review-title">
-            <div class="dialog-head"><b>Richmod · Sample data</b><button id="back" aria-label="Close coffee demo">×</button></div>
-            <h2 id="review-title">One order or two?</h2>
-            <p>Two records from Kopi Tuku arrived at 09:14. Should they count as the same purchase?</p>
-            <dl>
-              <dt>Bank email</dt><dd>Rp 68.000</dd>
-              <dt>Paper receipt</dt><dd>Rp 68.000</dd>
-            </dl>
-            <div class="decision"><button data-same="1">Same purchase</button><button data-same="0">Two purchases</button></div>
-            <p id="total" role="status">Choose how to record the expense.</p>
-          </dialog>
-        </article>
-        <article id="lightitup">
-          <figure><img src="/assets/moon.webp" alt="Lunar Observatory widget with a cratered moon and phase timeline" loading="lazy"></figure>
-          <h3>LightItUp</h3>
-          <p>A Rust widget engine for the Windows desktop. Direct2D handles text and controls while wgpu renders the moon, right down to the shadows inside its craters.</p>
-          <a href="https://github.com/raufimusaddiq/lightitup">GitHub ↗</a>
-        </article>
-        <article id="chatz">
-          <img src="/assets/chatz.webp" alt="Development build labeled ChatMux showing five services, connection states and a failed message with a retry action" loading="lazy">
-          <h3>Chatz</h3>
-          <p>A native Rust inbox for five messaging services. One connection can fail while the others keep syncing. This development build still shows the working name, ChatMux.</p>
-          <a href="https://github.com/raufimusaddiq/chatz">GitHub ↗</a>
-        </article>
-        <article id="literouter">
-          <img src="/assets/literouter.webp" alt="LiteRouter traffic and cache dashboard with three providers and sample request data" loading="lazy">
-          <h3>LiteRouter</h3>
-          <p>A coding tool points at one endpoint. Behind it, LiteRouter translates requests, tracks quotas and switches providers when one fails. A maintained fork of 9Router running on Bun.</p>
-          <a href="https://github.com/raufimusaddiq/literouter">GitHub ↗</a>
-        </article>
-        <article id="agenticform">
-          <figure><pre><code>const run = createRuntime().run({
-  harness: "codex",
-  cwd: "/absolute/path/to/repo",
-  prompt: "Fix the failing tests",
-  permissionPolicy: "ask",
-})
-
-const result = await run.result()</code></pre></figure>
-          <h3>Agenticform</h3>
-          <p>One interface for running coding agents locally or on another machine. The caller chooses the job. Agenticform streams the events, handles permission requests and returns the result.</p>
-          <a href="https://github.com/raufimusaddiq/agenticform">GitHub ↗</a>
-        </article>
-        <article id="sorot">
-          <img src="/assets/sorot.webp" alt="Sorot studio with import and library windows and the Generate tab" loading="lazy">
-          <h3>Sorot</h3>
-          <p>A local video editor built for Indonesian speech. It finds promising moments in a long recording, follows the speaker and fits the words to a vertical clip.</p>
-          <a href="https://github.com/raufimusaddiq/sorot">GitHub ↗</a>
-        </article>
-      </div>
-    </div>
-  </section>
-  <dialog id="enlarge" aria-label="Project screenshot"><button type="button">Close</button><img alt=""></dialog>
-  <section id="agents" class="wrap" aria-labelledby="principles">
-    <h2 id="principles">Where agents go wrong, <br>and what stops them.</h2>
-    <div class="rules">
-      <div>
-        <canvas role="img" aria-label="A message and its attached conversation travel between two terminals. A reply returns."></canvas>
-        <h3>Agent-to-agent handoff</h3>
-        <p>Work passes between agents with its context and chat attached, and the reply comes back in the same thread.</p>
-        <p><b>Prevents</b> work arriving as a bare sentence with the reasoning stripped off.</p>
-      </div>
-      <div>
-        <canvas role="img" aria-label="Four tickets are checked off in sequence inside one worktree."></canvas>
-        <h3>Missions</h3>
-        <p>A multi-ticket job runs inside one worktree, in its own turns, for as long as it takes.</p>
-        <p><b>Prevents</b> a long job dying halfway with its state only in a chat log.</p>
-      </div>
-      <div>
-        <canvas role="img" aria-label="The clock runs three quiet checks, then the fourth fails and a bell rings."></canvas>
-        <h3>Scheduled cron jobs</h3>
-        <p>A job runs on a schedule and speaks only when something is wrong.</p>
-        <p><b>Prevents</b> a silent failure being found by a person weeks later.</p>
-      </div>
-      <div>
-        <canvas role="img" aria-label="A terminal sends a brief to a separate code folder. The result returns for verification."></canvas>
-        <h3>Delegation to a coding agent</h3>
-        <p>A lead agent briefs a coding agent in its own session and working tree, then verifies the result.</p>
-        <p><b>Prevents</b> two agents editing one file, and a claim of “done” going unchecked.</p>
-      </div>
-      <div>
-        <canvas role="img" aria-label="A barrier lifts only when the pull request passes review, allowing the merge."></canvas>
-        <h3>The review gate</h3>
-        <p>A reviewer agent checks every pull request on the exact commit; nothing merges until it passes.</p>
-        <p><b>Prevents</b> an unreviewed change reaching a deployed service.</p>
-      </div>
-      <div>
-        <canvas role="img" aria-label="Three tickets each connect to their own named branch and a single owner."></canvas>
-        <h3>One owner per task</h3>
-        <p>Each task is assigned to exactly one agent and one branch.</p>
-        <p><b>Prevents</b> a merge conflict discovered at merge time.</p>
-      </div>
-    </div>
-    <section id="map">
-      <h3>Where does the work stop?</h3>
-      <div class="switches" hidden>
-        <div role="group" aria-label="Path"><button>Handoff</button><button>Review</button><button>Watch</button><button>Release</button></div>
-        <div role="group" aria-label="Scenario"><button>All good</button><button>Break it</button></div>
-      </div>
-      <div class="runway">
-        <canvas id="orbits" hidden aria-hidden="true"></canvas>
-        <ol><li>Human</li><li>Agent</li><li>Handoff</li><li>Coding agent</li></ol>
-      </div>
-      <div class="outcome" aria-live="polite">
-        <div><strong>What happened</strong><p>The brief carries its original conversation. The reply comes back in the same thread.</p></div>
-        <div><strong>What protects the work</strong><p>The handoff attaches context automatically, even when the brief is short.</p></div>
-      </div>
-      <small>Illustrative workflow, not live data.</small>
+    </header>
+    <section id="work" tabindex="-1" aria-labelledby="work-title">
+      <h2 id="work-title">Selected work</h2>
+      <nav aria-label="Projects">
+        <a href="/#richmod">Richmod</a>
+        <a href="/#lightitup">LightItUp</a>
+        <a href="/#chatz">Chatz</a>
+        <a href="/#literouter">LiteRouter</a>
+        <a href="/#agenticform">Agenticform</a>
+        <a href="/#sorot">Sorot</a>
+      </nav>
+      <section id="richmod" tabindex="-1">
+        <h3>Richmod</h3>
+        <p>A household ledger that reads email, Telegram messages and documents. When it can’t decide where an expense belongs, it asks the family. Go code owns the balance.</p>
+        <a href="https://github.com/raufimusaddiq/richmod" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      </section>
+      <section id="lightitup" tabindex="-1">
+        <h3>LightItUp</h3>
+        <p>A Rust widget engine for the Windows desktop. Direct2D handles text and controls while wgpu renders the moon, right down to the shadows inside its craters.</p>
+        <a href="https://github.com/raufimusaddiq/lightitup" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      </section>
+      <section id="chatz" tabindex="-1">
+        <h3>Chatz</h3>
+        <p>A native Rust inbox for five messaging services. One connection can fail while the others keep syncing. This development build still shows the working name, ChatMux.</p>
+        <a href="https://github.com/raufimusaddiq/chatz" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      </section>
+      <section id="literouter" tabindex="-1">
+        <h3>LiteRouter</h3>
+        <p>A coding tool points at one endpoint. Behind it, LiteRouter translates requests, tracks quotas and switches providers when one fails. A maintained fork of 9Router running on Bun.</p>
+        <a href="https://github.com/raufimusaddiq/literouter" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      </section>
+      <section id="agenticform" tabindex="-1">
+        <h3>Agenticform</h3>
+        <p>One interface for running coding agents locally or on another machine. The caller chooses the job. Agenticform streams the events, handles permission requests and returns the result.</p>
+        <a href="https://github.com/raufimusaddiq/agenticform" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      </section>
+      <section id="sorot" tabindex="-1">
+        <h3>Sorot</h3>
+        <p>A local video editor built for Indonesian speech. It finds promising moments in a long recording, follows the speaker and fits the words to a vertical clip.</p>
+        <a href="https://github.com/raufimusaddiq/sorot" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      </section>
     </section>
-  </section>
-  <section id="about" class="wrap split">
-    <img src="/assets/avatar.webp" alt="Illustrated portrait of Raufi Musaddiq" loading="lazy">
-    <div><h2>Hi, I’m Raufi.</h2>
+    <section id="agents" tabindex="-1" aria-labelledby="agents-title">
+      <h2 id="agents-title">Where agents go wrong, and what stops them.</h2>
+      <ul>
+        <li><b>Agent-to-agent handoff.</b> Work passes between agents with its context and chat attached, and the reply comes back in the same thread.</li>
+        <li><b>Missions.</b> A multi-ticket job runs inside one worktree, in its own turns, for as long as it takes.</li>
+        <li><b>Scheduled cron jobs.</b> A job runs on a schedule and speaks only when something is wrong.</li>
+        <li><b>Delegation to a coding agent.</b> A lead agent briefs a coding agent in its own session and working tree, then verifies the result.</li>
+        <li><b>The review gate.</b> A reviewer agent checks every pull request on the exact commit; nothing merges until it passes.</li>
+        <li><b>One owner per task.</b> Each task is assigned to exactly one agent and one branch.</li>
+      </ul>
+      <div id="map" tabindex="-1">
+        <h3>Where does the work stop?</h3>
+        <p>Illustrative workflow, not live data: Human → Agent → Handoff → Coding agent. The brief carries its original conversation, and the reply comes back in the same thread.</p>
+      </div>
+    </section>
+    <section id="about" tabindex="-1" aria-labelledby="about-title">
+      <h2 id="about-title">Hi, I’m Raufi.</h2>
       <p>I live in Yogyakarta, Indonesia. Since 2022 I’ve worked on Security and User Management at DANA. My day job is backend engineering. At home, I build things I want on my own desktop.</p>
       <p>I keep coming back to one question: when software gets something wrong, can the person using it see what happened and put it right?</p>
-      <a href="https://raufimusaddiq.github.io/resume.pdf">Read my résumé ↗</a>
-    </div>
-  </section>
-</main>
-<footer id="contact"><div class="wrap" id="hire">
-  <h2>Let’s talk.</h2><p>Open to remote backend and platform roles and selected projects.</p>
-  <a class="email" href="mailto:raufi@musaddiqr.com">raufi@musaddiqr.com ↗</a>
-  <nav><a href="https://github.com/raufimusaddiq">GitHub ↗</a><a href="https://www.linkedin.com/in/raufi-musaddiq">LinkedIn ↗</a><a class="share" href="/assets/musaddiqr-story.jpg?v=7a397feeae" download>Share</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="#home">Top ↑</a></nav>
-</div></footer>
-<dialog id="share" aria-labelledby="share-title">
-  <button class="close-share" aria-label="Close share dialog">×</button>
-  <img loading="lazy" width="1080" height="1920" src="/assets/musaddiqr-story.jpg?v=7a397feeae" alt="Story preview with the manta, Raufi Musaddiq and a QR code for musaddiqr.com">
-  <div>
-    <h2 id="share-title">Share this site</h2>
-    <a href="https://musaddiqr.com/" class="address">musaddiqr.com</a>
-    <div class="share-actions">
-      <button id="copy-url">Copy link</button>
-      <button id="share-url" hidden>Share link</button>
-    </div>
-    <h3>Instagram Stories</h3>
-    <p>Save the image, then add it to your Story. For a tappable link, paste the copied URL into Instagram’s Link sticker.</p>
-    <button id="share-file" hidden>Share Story image</button>
-    <a href="/assets/musaddiqr-story.jpg?v=7a397feeae" download>Save Story image ↓</a>
-    <p id="share-status" role="status"></p>
-  </div>
-</dialog>
-<div class="controls" hidden>
-  <button id="motion" aria-label="Pause motion">Ⅱ</button>
-  <label for="time">Reef current</label><input id="time" type="range" min="0" max="1000" value="0" aria-label="Adjust reef current">
-</div>
+      <a href="https://raufimusaddiq.github.io/resume.pdf" target="_blank" rel="noopener noreferrer">Read my résumé ↗</a>
+    </section>
+    <footer id="contact" tabindex="-1" aria-labelledby="contact-title">
+      <div id="hire" tabindex="-1">
+        <h2 id="contact-title">Let’s talk.</h2>
+        <p>Open to remote backend and platform roles and selected projects.</p>
+        <p><!--email_off--><a href="mailto:raufi@musaddiqr.com">raufi@musaddiqr.com ↗</a><!--/email_off--></p>
+        <nav aria-label="Contact and legal">
+          <a href="https://github.com/raufimusaddiq" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+          <a href="https://www.linkedin.com/in/raufi-musaddiq" target="_blank" rel="noopener noreferrer">LinkedIn ↗</a>
+          <a href="/privacy/">Privacy</a>
+          <a href="/terms/">Terms</a>
+          <a href="/">Back to reef</a>
+        </nav>
+      </div>
+    </footer>
+  </article>
 </body>
 </html>
