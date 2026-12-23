@@ -213,6 +213,12 @@ priv fn picture(mut c:Canvas,id:u64,b:Box,opacity:f64) {
     control(mut c,256+id,label,bounds(c.tx,b),c.modal || c.sonar)
 }
 
+priv fn gal_shot(mut c:Canvas, id: u64, b: Box, alpha: f64, radius: f64) {
+    if alpha <= 0.01 { return }
+    let _ = radius
+    picture(mut c, id, b, alpha)
+}
+
 priv fn crop_image(mut c:Canvas,id:u64,b:Box,opacity:f64) {
     // Project thumbnails use the existing project selection control.
 }

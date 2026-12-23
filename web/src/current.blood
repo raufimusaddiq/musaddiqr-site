@@ -1,0 +1,93 @@
+namespace reef
+
+// Dynamic underwater ambience: light caustics at the top, one school of
+// small bubbles released as the reader descends through each viewport.
+// Uses only existing Canvas shapes (beam kind 16, fill, dot, luminous).
+
+priv const CURRENT_TAU:f64=6.283185307179586
+priv const CURRENT_BASE:u32=0x85efff
+priv const CURRENT_CALM:u32=0xacecf7
+
+priv fn mix_channel(a:u32,b:u32,shift:u32,t:f64) -> u32 {
+    let x:f64=((a>>shift)&0xff).to_f64()
+    let y:f64=((b>>shift)&0xff).to_f64()
+    let v:f64=x+(y-x)*clamp01(t)
+    ((v+0.5).to_u32()&0xff)<<shift
+}
+
+priv fn mix_dye(a:u32,b:u32,t:f64) -> u32 {
+    mix_channel(a,b,16,t)|mix_channel(a,b,8,t)|mix_channel(a,b,0,t)
+}
+
+// Hero 0, work 1, projects 2..7 (gal_dye 0..5), studies 8 onward,
+// About at last_page(s)-1 and Contact at last_page(s).
+priv fn current_dye(scroll:f64,last:f64) -> u32 {
+    if scroll<2.0 {return mix_dye(CURRENT_BASE,gal_dye(0),smooth(scroll-1.0))}
+    if scroll<=7.0 {
+        let p:f64=scroll-2.0
+        let i:f64=std.f64.floor(p)
+        let a:u64=if i<0.0 {0u64} else if i>5.0 {5u64} else {i.to_u64()}
+        let b:u64=if a>=5u64 {5u64} else {a+1u64}
+        return mix_dye(gal_dye(a),gal_dye(b),smooth(p-i))
+    }
+    let calm_at:f64=std.f64.max(8.0,last-1.0)
+    let tail:f64=smooth((scroll-7.0)/(calm_at-7.0))
+    mix_dye(gal_dye(5),CURRENT_CALM,tail)
+}
+
+priv fn current_lights(mut c:Canvas,s:State) {
+    if s.opening || s.sonar || s.modal!=0 || s.scroll<0.35 {return}
+    let vis:f64=smooth((s.scroll-0.35)/0.40)
+    if vis<=0.001 {return}
+    // Model freezes phase on pause/reduced motion; keep
+    // the layer still even if state is driven externally.
+    let live:f64=if s.reduced || s.paused {0.0} else {1.0}
+    let t:f64=s.phase*CURRENT_TAU*live
+    let last:f64=last_page(s)
+    let dye:u32=current_dye(s.scroll,last)
+    let glow:u32=mix_dye(dye,0xd8fbff,0.5)
+    let unit:f64=std.f64.min(s.w,s.h)
+
+    // Six soft beams drifting across the top edge. Each is one kind-16 quad:
+    // extra.x is the normalized horizontal sway; fill alpha is the strength.
+    for i in 0..6 {
+        let k=i.to_f64()
+        let sway:f64=0.038*std.f64.sin(t+k*1.17)
+        let x:f64=s.w*(0.05+0.155*k+0.022*std.f64.sin(t*0.63+k*1.9)-0.04*s.yaw)
+        let h:f64=s.h*(0.16+0.05*std.f64.sin(t*0.81+k*0.73))
+        let w:f64=s.w*(0.045+0.012*std.f64.sin(t*0.5+k))
+        let a:f64=(0.038+0.018*std.f64.sin(t*1.07+k*1.4))*vis
+        let ink:u64=color(c,dye,a)
+        c.shapes.push(Quad{kind:16,rect:rect(box(x,-s.h*0.02,w,h)),fill:ink,extra:pair(sway,0.0)})
+    }
+
+    // Two faint luminous highlights near the surface.
+    for i in 0..2 {
+        let k=i.to_f64()
+        let x:f64=s.w*(0.28+0.44*k+0.055*std.f64.sin(t*0.79+k*2.1)-0.035*s.yaw)
+        let y:f64=s.h*(0.055+0.048*k+0.014*std.f64.cos(t*1.17+k))
+        let size:f64=std.f64.max(1.4,unit*0.0032)*(0.82+0.18*std.f64.sin(t*0.9+k*1.7))
+        let a:f64=(0.10+0.045*std.f64.sin(t*1.63+k*1.2))*vis
+        luminous(mut c,x,y,size,mix_dye(glow,0xffffff,0.35),a)
+    }
+
+    // One small school of bubbles per viewport. Progress through the
+    // viewport releases each bubble; it eases upward and fades out before
+    // the next page resets the school.
+    let page:f64=std.f64.floor(s.scroll)
+    let frac:f64=s.scroll-page
+    let bubble:u32=mix_dye(dye,0xc8fbff,0.6)
+    for i in 0..10 {
+        let k=i.to_f64()
+        let delay:f64=0.05+0.026*k
+        let age:f64=(frac+0.05-delay)/(0.92-delay)
+        if age>0.0 && age<1.0 {
+            let rise:f64=smooth(age)
+            let x:f64=s.w*(0.5+(k-4.5)*0.016+0.018*std.f64.sin(t*1.13+k*2.07)+0.006*std.f64.sin(k*3.7)-0.04*s.yaw)
+            let y:f64=s.h*(0.86-0.72*rise+0.018*std.f64.cos(t*1.37+k*1.7)-0.04*std.f64.sin(k*2.1))
+            let r:f64=std.f64.max(0.9,unit*0.0018)*(0.72+0.28*std.f64.sin(k*2.3+0.4))
+            let a:f64=0.22*smooth(age/0.18)*(1.0-smooth((age-0.6)/0.4))*vis
+            dot(mut c,x,y,r,bubble,a)
+        }
+    }
+}

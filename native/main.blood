@@ -52,7 +52,7 @@ priv fn run(opts:Vec<str>) -> u8 needs {std.sys.Env,std.sys.Fs,std.sys.Stdio,std
     } else if mode!="" {return 2}
     let c=canvas(state.w.to_u64(),state.h.to_u64())
     if !load_art(mut c) {
-        std.sys.Stdio.write_out("Missing image or font. Run in the directory containing assets/.\n")?
+        std.sys.Stdio.write_out("Missing image or font. Run from the project or the directory containing art/.\n")?
         return 3
     }
     if mode=="--shot" {

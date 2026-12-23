@@ -238,7 +238,7 @@ fn fish(uv:vec2f,info:vec2f,ink:vec4f,extent:f32)->vec4f{
     let fade=1.-v.uv.y;
     let x=2.*v.uv.x-1.;
     let a=fade*fade*(1.-x*x)*v.ink.a;
-    return vec4f(vec3f(.21,.69,1.)*a*a,a);
+    return vec4f(v.ink.rgb*a*fade*fade*(1.-x*x),a);
   }
   if(k==13u) {
     let q=items[v.slot];

@@ -1,0 +1,49 @@
+--- a/host/host.js
++++ b/host/host.js
+@@ -4 +4,2 @@
+-import { load, renderer } from './render.js'
++import { load } from './render.js'
++import { renderer, projectMotion, inspectImage } from './webgl.js'
+@@ -912,0 +914,18 @@
++  // Consume the latest coalesced sample on the same frame as the Blood clock.
++  // Release is delivered synchronously with its own final position.
++  let pendingMove = null
++  let lastPoint = null
++  function tick() {
++    raf = 0
++    const e = pendingMove
++    pendingMove = null
++    if (!e || !point(ev.move, e)) send()
++  }
++  function queueMove(e) {
++    const samples = e.getCoalescedEvents?.()
++    pendingMove = samples?.length ? samples[samples.length - 1] : e
++    if (!raf) {
++      clearSchedule()
++      raf = requestAnimationFrame(tick)
++    }
++  }
+@@ -922,0 +942 @@
++    pendingMove = null
+@@ -985,0 +1006,5 @@
++      if (sendSeq === mySeq) {
++        if (type === ev.down || type === ev.move) lastPoint = [a / 16, b / 16]
++        projectMotion(surface, frame)
++        inspectImage(surface, frame, width, height, lastPoint, pointer !== null)
++      }
+@@ -996,2 +1021,2 @@
+-    if (frame.wakeup.kind === 'now') {
+-      raf = requestAnimationFrame(() => { raf = 0; send() })
++    if (pendingMove || frame.wakeup.kind === 'now') {
++      raf = requestAnimationFrame(tick)
+@@ -1018 +1043 @@
+-    if (movePt && !send(ev.move, 0, movePt[0], movePt[1], now)) return false
++    if (!captureScroll && movePt && !send(ev.move, 0, movePt[0], movePt[1], now)) return false
+@@ -1098 +1123 @@
+-    setText('renderer', kind === 'WebGPU' ? 'WebGPU uses the shared WGSL shader' : 'Canvas 2D draws the shapes here')
++    setText('renderer', kind)
+@@ -1110,0 +1136 @@
++      pendingMove = null
+@@ -1152 +1178 @@
+-    listen(surface, 'pointerleave', () => { if (pointer === null) send(ev.move, 0, -16, -16) })
++    listen(surface, 'pointerleave', () => { if (pointer === null) { pendingMove = null; send(ev.move, 0, -16, -16) } })

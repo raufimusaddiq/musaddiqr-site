@@ -1,0 +1,54 @@
+namespace reef
+
+// Two small distant schools of pelagic fish weave around the far left/right
+// edges of the deeper work/agent/about sections. Uses the existing
+// Quad{kind:13} fish instance (80-byte ABI) so WebGL2/WebGPU share the data.
+priv fn pelagic(mut c:Canvas,s:State) {
+    if s.scroll<=0.5 || s.leave<=0.0 || s.opening || s.sonar || s.modal>0 {return}
+    if s.w<=0.0 || s.h<=0.0 {return}
+    let end: f64 = last_page(s)
+    let fade: f64 = smooth((s.scroll-0.5)/0.8)*(1.0-smooth((s.scroll-(end-1.5))/1.5))
+    let fade_all: f64 = fade*s.leave
+    if fade_all<=0.002 {return}
+    let live: f64 = if s.paused || s.reduced {0.0} else {1.0}
+    let t: f64 = s.time
+    let unit: f64 = std.f64.min(s.w,s.h)
+    let rad: f64 = std.f64.max(1.0,unit*0.20)
+    let par: f64 = 0.80+0.30*smooth(s.scroll/6.0)
+    for i in 0..12 {
+        let left: bool = i<6
+        let k: f64 = (if left {i} else {i-6}).to_f64()
+        let depth: f64 = k/5.0
+        // Nearer fish in each school are larger, faster and less hazy.
+        let speed: f64 = (0.55+0.85*depth)*par
+        let size: f64 = unit*(0.0135+0.0095*depth)
+        let edge: f64 = 0.019+0.016*depth
+        let weave: f64 = 0.009*std.f64.sin(t*0.52*speed+k*1.7)+0.004*std.f64.sin(t*0.23+k*0.6)
+        let fx0: f64 = if left {edge+weave} else {1.0-edge-weave}
+        let home: f64 = if left {0.40} else {0.62}
+        let sway: f64 = if left {0.0} else {2.1}
+        let center: f64 = home+0.075*std.f64.sin(t*0.33+sway)+0.025*std.f64.sin(s.scroll*0.7+k*0.4)
+        let y0: f64 = center+(depth-0.5)*0.24+0.022*std.f64.sin(t*0.47*speed+k*2.3)
+        let x: f64 = s.w*(fx0-0.014*s.yaw*(0.6+0.5*depth))
+        let y: f64 = s.h*(y0-0.026*s.tilt*(0.6+0.5*depth))
+        let dx: f64 = x-(s.mx+0.5)*s.w
+        let dy: f64 = y-(s.my+0.5)*s.h
+        let push: f64 = 1.35*std.f64.exp(-(dx*dx+dy*dy)/(rad*rad))*live
+        let px: f64 = x+dx*push
+        let py: f64 = y+dy*push
+        let silhouette: bool = i%4==2
+        let rgb: u32 = if silhouette {
+            if left {0x06182a} else {0x0b1b31}
+        } else if left {
+            if i%2==0 {0xffde73} else {0xffb475}
+        } else {
+            if i%2==0 {0xff7341} else {0xffefcd}
+        }
+        let sil: f64 = if silhouette {0.85} else {1.0}
+        let alpha: f64 = fade_all*(0.20+0.34*depth)*sil
+        let ink: u64 = color(c,rgb,alpha)
+        let heading: f64 = if left {-1.0} else {1.0}
+        let tail: f64 = t*7.0*speed+k*1.9
+        c.shapes.push(Quad{kind:13,rect:rect(box(px-size*0.5,py-size*0.2,size,size*0.4)),fill:ink,extra:pair(heading,tail),radii:half(size*0.2)*0x0001000100010001})
+    }
+}

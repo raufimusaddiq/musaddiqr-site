@@ -7,11 +7,32 @@ priv struct Session {
 }
 
 priv fn texture_file(i:u64) -> str {
-    if i==37 {return "assets/display.ttf"}
-    if i==38 {return "assets/body.ttf"}
-    if i==39 {return "assets/bold.ttf"}
-    if i==2 || (i>=20 && i<=33) {return ""}
-    "assets/$i.png"
+    if i==0 {return "caldera-wide.webp"}
+    if i==1 {return "caldera-tall.webp"}
+    if i==3 {return "native/wide-day.webp"}
+    if i==4 {return "native/tall-day.webp"}
+    if i==5 {return "wide-deep.webp"}
+    if i==6 {return "tall-deep.webp"}
+    if i==7 {return "native/fan.webp"}
+    if i==8 {return "native/staghorn.webp"}
+    if i==9 {return "native/garden.webp"}
+    if i==10 {return "native/ledge.webp"}
+    if i==11 {return "native/anthias.webp"}
+    if i==12 {return "native/butterfly.webp"}
+    if i==13 {return "richmod.webp"}
+    if i==14 {return "moon.webp"}
+    if i==15 {return "chatz.webp"}
+    if i==16 {return "literouter.webp"}
+    if i==17 {return "agenticform.png"}
+    if i==18 {return "sorot.webp"}
+    if i==19 {return "avatar.webp"}
+    if i==34 {return "manta.png"}
+    if i==35 {return "musaddiqr-story.jpg"}
+    if i==36 {return "inbox.webp"}
+    if i==37 {return "display.ttf"}
+    if i==38 {return "body.ttf"}
+    if i==39 {return "bold.ttf"}
+    ""
 }
 
 priv fn load_texture(mut c:Canvas,i:u64,bytes:[u8]) -> bool {
@@ -21,7 +42,7 @@ priv fn load_texture(mut c:Canvas,i:u64,bytes:[u8]) -> bool {
     } else if i==2 || (i>=20 && i<=33) {
         c.images.push(Bitmap{w:0,h:0,levels:[]})
     } else {
-        let im=image.png_decode(bytes,image.Caps{max_pixels:4000000},.Libpng) ?? {return false}
+        let im=image.decode(bytes,image.Caps{max_pixels:4000000}) ?? {return false}
         let w=im.w.to_u64()
         let h=im.h.to_u64()
         let px=Vec.with_capacity<u32>(w*h)
@@ -34,17 +55,23 @@ priv fn load_texture(mut c:Canvas,i:u64,bytes:[u8]) -> bool {
     true
 }
 
-priv fn read_asset(i:u64) -> Vec<u8> needs {std.sys.Fs} fails {std.sys.IoError} {
+priv fn art_root() -> str needs {std.sys.Fs} fails {std.sys.IoError} {
+    if std.sys.Fs.exists("./art")? {return "./art"}
+    "../art"
+}
+
+priv fn read_asset(root:str,i:u64) -> Vec<u8> needs {std.sys.Fs} fails {std.sys.IoError} {
     let path=texture_file(i)
     if path.is_empty() {return []}
-    std.sys.Fs.read(path)?
+    std.sys.Fs.read("$root/$path")?
 }
 
 priv fn pack_assets(path:str) needs {std.sys.Fs} fails {std.sys.IoError} {
     let bytes=std.bytes.Bytes.new()
+    let root=art_root()?
     bytes.push_str("REEF")
     for i in 0..40 {
-        let data=read_asset(i)?
+        let data=read_asset(root,i)?
         bytes.push_u32_le(data.len().to_u32())
         bytes.push_bytes(data)
     }
@@ -52,8 +79,9 @@ priv fn pack_assets(path:str) needs {std.sys.Fs} fails {std.sys.IoError} {
 }
 
 priv fn load_art(mut c:Canvas) -> bool needs {std.sys.Fs} {
+    let root=art_root() ?? {return false}
     for i in 0..40 {
-        let data=read_asset(i) ?? {return false}
+        let data=read_asset(root,i) ?? {return false}
         if !load_texture(mut c,i,data) {return false}
     }
     true
@@ -111,10 +139,11 @@ pub fn reef_event(handle:u64,kind:u32,a:f64,b:f64) -> u32 {
         3 => {
             pointer(mut item.s,a,b)
             id=hit(item.hits,a,b)
+            item.s.touching=item.s.sonar && id==0
             if id==40 {seek_tide(mut item.s,item.hits,a)}
         }
         4 => id=key(mut item.s,a.to_i32_sat())
-        5 => item.s.drag=false
+        5 => {item.s.drag=false;item.s.touching=false}
         6 => id=std.f64.max(0.0,std.f64.min(a,100.0)).to_u64()
         7 => {
             if a>=320.0 && b>=380.0 && a<=4096.0 && b<=4096.0 {

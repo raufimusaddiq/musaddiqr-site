@@ -1,0 +1,84 @@
+namespace reef
+
+// Halve every emitted drawing coordinate for a half-resolution host. Input stays in
+// logical (390x844) space; hit boxes are kept in logical space by the caller.
+priv fn density_rect(r:Rect) -> Rect {
+    Rect{x:r.x*0.5f32,y:r.y*0.5f32,w:r.w*0.5f32,h:r.h*0.5f32}
+}
+
+// Positive binary16 sizes in this renderer are normal or zero. Halving
+// a normal size subtracts one from its stored exponent.
+priv fn density_size(v:u64) -> u64 {
+    let bits=v&0xffff
+    if bits<0x0800 {0} else {bits-0x0400}
+}
+
+priv fn density_radii(v:u64) -> u64 {
+    if v==0 {return 0}
+    // Rounded boxes share one radius, ring segments only use the low lane.
+    if v<65536 {return density_size(v)}
+    density_size(v)*0x0001000100010001
+}
+
+priv fn density_width(v:u64) -> u64 {
+    (v&0xffffffffffff0000)|density_size(v)
+}
+
+// Packed f32 pair: used by line endpoints (kind 8) only.
+priv fn density_pair(v:u64) -> u64 {
+    let x=std.f32.from_bits((v&0xffffffff).to_u32()).to_f64()*0.5
+    let y=std.f32.from_bits((v>>32).to_u32()).to_f64()*0.5
+    pair(x,y)
+}
+
+priv fn density_quad(q:Quad) -> Quad {
+    let o=q
+    o.rect=density_rect(q.rect)
+    o.clip=density_rect(q.clip)
+    o.radii=density_radii(q.radii)
+    if q.kind==8 {
+        o.extra=density_pair(q.extra)
+        o.end=density_pair(q.end)
+    } else if q.kind==7 || q.kind==14 {
+        o.extra=density_width(q.extra)
+    }
+    o
+}
+
+priv fn density_run(r:Run) -> Run {
+    let o=r
+    o.rect=density_rect(r.rect)
+    o.clip=density_rect(r.clip)
+    o.size=((r.size.to_u64()+1)/2).to_u16()
+    o
+}
+
+priv fn density_control(k:Control) -> Control {
+    let o=k
+    o.area=density_rect(k.area)
+    o
+}
+
+priv fn scale_planes(mut c:Canvas) {
+    if c.shapes.len()>0 {
+        let plane=c.shapes.slice_mut(0,c.shapes.len())
+        for i in 0..plane.len() {
+            let q=plane[i]
+            plane[i]=density_quad(q)
+        }
+    }
+    if c.runs.len()>0 {
+        let plane=c.runs.slice_mut(0,c.runs.len())
+        for i in 0..plane.len() {
+            let r=plane[i]
+            plane[i]=density_run(r)
+        }
+    }
+    if c.controls.len()>0 {
+        let plane=c.controls.slice_mut(0,c.controls.len())
+        for i in 0..plane.len() {
+            let k=plane[i]
+            plane[i]=density_control(k)
+        }
+    }
+}

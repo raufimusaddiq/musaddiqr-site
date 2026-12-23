@@ -57,13 +57,7 @@ priv fn gal_para_h(mut c:Canvas, copy: str, w: f64, size: f64) -> f64 {
     next + 8192.0
 }
 
-priv fn gal_shot(mut c:Canvas, id: u64, b: Box, alpha: f64, radius: f64) {
-    fill(mut c, box(b.x + 8.0, b.y + 10.0, b.w, b.h), radius, 0x010b12, 0.45 * alpha)
-    fill(mut c, b, radius, 0x0a222d, alpha)
-    begin_clip(mut c, b, radius)
-    picture(mut c, id, b, alpha)
-    end_clip(mut c)
-}
+
 
 priv fn gal_panel(mut c:Canvas, b: Box, accent: u32) {
     fill(mut c, box(b.x + 8.0, b.y + 12.0, b.w, b.h), 22.0, 0x00070c, 0.55)
@@ -307,8 +301,9 @@ priv fn project_page(mut c:Canvas, s: State, mut hits: Vec<Hit>, index: u64) {
     let is_c = compact(s)
     let w = s.w
     let h = s.h
-    let enter = if s.reduced { 0.0 } else { smooth(clamp01(-slide / 0.82)) }
-    let exit = if s.reduced { 0.0 } else { smooth(clamp01(slide / 0.82)) }
+    let animate = !s.reduced && !s.paused
+    let enter = if animate { smooth(clamp01(-slide / 0.82)) } else { 0.0 }
+    let exit = if animate { smooth(clamp01(slide / 0.82)) } else { 0.0 }
     let alpha = clamp01(1.0 - enter * 0.48 - exit * 0.55)
     let pad = std.f64.min(115.0, std.f64.max(20.0, w * 0.05))
     let cw = w - pad * 2.0
@@ -317,10 +312,15 @@ priv fn project_page(mut c:Canvas, s: State, mut hits: Vec<Hit>, index: u64) {
     let copy = gal_body(index)
     let img_id = 13u64 + index
     let dir = if index % 2u64 == 1u64 { 1.0 } else { -1.0 }
+    let phase = enter - exit
+    let k = enter + exit
     let tilt = enter * dir * 0.05 + exit * 0.028
-    let sx = 1.0 - enter * 0.09 - exit * 0.13
-    let sy = 1.0 - enter * 0.07 - exit * 0.10
-    let img_shift = enter * h * 0.045 - exit * h * 0.045
+    let sx = 1.0 - k * 0.11
+    let sy = 1.0 - k * 0.07
+    let img_shift = phase * h * 0.045
+    let img_dx = phase * dir * w * 0.055
+    let drift_x = if animate { s.yaw * 14.0 } else { 0.0 }
+    let drift_y = if animate { s.tilt * 8.0 } else { 0.0 }
     let text_shift = if is_c { enter * 24.0 - exit * 16.0 } else { enter * 52.0 - exit * 34.0 }
     if is_c {
         let title_size = std.f64.min(56.0, std.f64.max(32.0, w * 0.08))
@@ -340,14 +340,16 @@ priv fn project_page(mut c:Canvas, s: State, mut hits: Vec<Hit>, index: u64) {
         let img_cx = w * 0.5
         let img_cy = top + fit.h * 0.5
         let img_b = box(img_cx + fit.x, img_cy + fit.y, fit.w, fit.h)
+        let draw_cx = img_cx + img_dx + drift_x
+        let draw_cy = img_cy + img_shift + drift_y
         save(mut c)
-        translate(mut c, img_cx, img_cy + img_shift)
+        translate(mut c, draw_cx, draw_cy)
         rotate(mut c, tilt)
         scale(mut c, sx, sy)
         translate(mut c, -img_cx, -img_cy)
         gal_shot(mut c, img_id, img_b, alpha, 12.0)
         restore(mut c)
-        gal_hit(mut hits, img_cx - img_b.w * sx * 0.5, img_cy + img_shift - img_b.h * sy * 0.5, img_b.w * sx, img_b.h * sy, 10u64)
+        gal_hit(mut hits, draw_cx - img_b.w * sx * 0.5, draw_cy - img_b.h * sy * 0.5, img_b.w * sx, img_b.h * sy, 10u64)
         let ty = top + fit.h + gap
         let _ = fitted(mut c, title, text_x, ty + text_shift + title_line * 0.78, text_w, title_size, dye, 0)
         let next_y = paragraph(mut c, copy, text_x, ty + text_shift + copy_first, text_w, body_size, 0xedfff8, 0)
@@ -379,14 +381,16 @@ priv fn project_page(mut c:Canvas, s: State, mut hits: Vec<Hit>, index: u64) {
         let img_cx = img_x + img_maxw * 0.5
         let img_cy = cy
         let img_b = box(img_cx + fit.x, img_cy + fit.y, fit.w, fit.h)
+        let draw_cx = img_cx + img_dx + drift_x
+        let draw_cy = img_cy + img_shift + drift_y
         save(mut c)
-        translate(mut c, img_cx, img_cy + img_shift)
+        translate(mut c, draw_cx, draw_cy)
         rotate(mut c, tilt)
         scale(mut c, sx, sy)
         translate(mut c, -img_cx, -img_cy)
         gal_shot(mut c, img_id, img_b, alpha, 12.0)
         restore(mut c)
-        gal_hit(mut hits, img_cx - img_b.w * sx * 0.5, img_cy + img_shift - img_b.h * sy * 0.5, img_b.w * sx, img_b.h * sy, 10u64)
+        gal_hit(mut hits, draw_cx - img_b.w * sx * 0.5, draw_cy - img_b.h * sy * 0.5, img_b.w * sx, img_b.h * sy, 10u64)
         let _ = fitted(mut c, title, text_x, text_top + title_line * 0.78, text_w, title_size, dye, 0)
         let next_y = paragraph(mut c, copy, text_x, text_top + copy_first, text_w, body_size, 0xedfff8, 0)
         let link_y = next_y + body_size * 0.95

@@ -1,4 +1,6 @@
-# Caldera Reef • 23 December 2026
+# Caldera Reef • original 23 December 2026 measurements
+
+These historical measurements apply to `d4ad4ce`, before the shared artwork change.
 
 Blood 0.0.19, release mode with `--opt 3`. Linux x86-64, AMD EPYC 9754 VM, four vCPUs. All tests use software graphics. The machine also ran other services. Results are measurements from this machine, not guarantees for another machine.
 

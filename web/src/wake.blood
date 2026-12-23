@@ -1,0 +1,50 @@
+namespace reef
+
+priv fn wake_trail(mut c:Canvas,s:State) {
+    if s.paused || s.reduced || s.modal>0 || s.sonar {return}
+    let px:f64=(s.mx+0.5)*s.w
+    let py:f64=(s.my+0.5)*s.h
+    let sx:f64=(s.yaw+0.5)*s.w
+    let sy:f64=(s.tilt+0.5)*s.h
+    let dx:f64=px-sx
+    let dy:f64=py-sy
+    let travel:f64=std.f64.sqrt((s.mx-s.yaw)*(s.mx-s.yaw)+(s.my-s.tilt)*(s.my-s.tilt))
+    let energy:f64=clamp01(s.wake*0.8+travel*s.wake*6.0+(1.0-0.7*s.splash)*(if s.touching {0.35} else {0.0}))
+    let touched:bool=s.touching || s.wake>0.02 || s.splash<1.0
+    if !touched {return}
+    let n:u64=16
+    if energy>0.004 {
+        pulse_ring(mut c,px,py,12.0,1.0,0.3,AQUA,energy*0.10)
+        for i in 0..n {
+            let k:f64=i.to_f64()
+            let f:f64=k/(n-1).to_f64()
+            let slide:f64=smooth(f)
+            let fall:f64=1.0-f
+            let wob:f64=std.f64.sin(s.time*1.9+k*0.83)
+            let x:f64=sx+dx*slide+std.f64.sin(s.time*1.3+k*1.7)*s.w*0.004*wob
+            let y:f64=sy+dy*slide+std.f64.cos(s.time*1.1+k*1.4)*s.h*0.004*wob
+            if i%3==2 {
+                let drift:f64=fall*14.0
+                mote(mut c,x+std.f64.sin(k+s.time*0.7)*drift,y-drift*0.8,0.9+0.5*fall,CORAL,energy*fall*0.30)
+            } else {
+                mote(mut c,x,y,1.1+fall*1.5,AQUA,energy*fall*(0.40+0.25*wob))
+            }
+        }
+    }
+    if s.splash<1.0 {
+        let age:f64=clamp01(s.splash)
+        let fade:f64=(1.0-age)*(1.0-age)
+        let rr:f64=6.0+age*72.0
+        pulse_ring(mut c,s.splash_x,s.splash_y,rr,0.66,1.8,CORAL,fade*0.50)
+        if age<0.6 {
+            for j in 0..6 {
+                let k:f64=j.to_f64()
+                let ang:f64=k*1.17+0.31+s.time*0.25
+                let d:f64=rr*(0.45+0.09*k)
+                let x:f64=s.splash_x+std.f64.cos(ang)*d
+                let y:f64=s.splash_y+std.f64.sin(ang)*d*0.5-age*s.h*0.045*k
+                mote(mut c,x,y,1.0+0.5*(1.0-age),CORAL,fade*(0.30+0.18*std.f64.sin(k*2.3+s.time*5.0)))
+            }
+        }
+    }
+}

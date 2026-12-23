@@ -4,6 +4,10 @@ priv fn sonar_open(mut s:State) {
     if s.modal!=0 {return}
     if s.opening {s.opening=false;s.leave=1.0}
     s.sonar=!s.sonar
+    s.touching=false
+    s.contact=false
+    s.pull=0.0
+    s.splash=1.0
     s.ping_x=s.mx+0.5
     s.ping_y=s.my+0.5
     s.echo=if s.reduced || s.paused {1.0} else {0.0}
@@ -52,6 +56,10 @@ priv fn constellation(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
         let offset=i.to_f64()*0.056
         pulse_ring(mut c,x0,y0,r-offset*reach,1.0,2.35-i.to_f64()*0.6,AQUA,0.86*(1.0-s.echo))
     }
+    if s.splash<1.0 && !s.reduced && !s.paused {
+        let wave=radius*(0.04+1.87*s.splash)
+        pulse_ring(mut c,s.splash_x,s.splash_y,wave,1.0,1.8,AQUA,0.66*(1.0-s.splash))
+    }
     let twist=0.15*s.yaw+0.038*std.f64.sin(a*2.0)
     let ct=std.f64.cos(twist)
     let st=std.f64.sin(twist)
@@ -77,15 +85,16 @@ priv fn constellation(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
         let py=t*y+(1.0-t)*origin.y
         let dx=px-cursor_x
         let dy=py-cursor_y
-        let repel=0.92*std.f64.exp(-(dx*dx+dy*dy)/(0.018*radius*radius))
+        let offset=ripple_offset(s,px,py,radius,std.f64.sqrt(dx*dx+dy*dy))
+        let repel=(1.0-s.pull)*0.92*std.f64.exp(-(dx*dx+dy*dy)/(0.018*radius*radius))
         let pulse=0.5+0.5*std.f64.cos(11.0*xx-9.0*yy+6.0*a)
         let hue=if fluke {0xffb385} else if pulse>0.93 {INK} else if wing>0.72 {0xff896d} else {AQUA}
         let size=std.f64.max(0.78,scale*0.005)*(0.8+0.82*pulse+0.42*depth)
         let alpha=(0.22+0.76*t)*(if fluke {1.0-v} else {0.67+0.33*pulse})
-        luminous(mut c,px+dx*repel,py+dy*repel,size,hue,alpha)
+        luminous(mut c,px+dx*repel+offset.x,py+dy*repel+offset.y,size,hue,alpha)
     }
     title(mut c,"Sonar",w*0.5,h*0.115,w*0.7,std.f64.min(48.0,w*0.083))
-    text(mut c,"Pick a signal to open a project.",w*0.5,h*0.115+30.0,16.0,BODY,INK,1.0,1)
+    text(mut c,if s.reduced || s.paused {"Pick a signal to open a project."} else {"Tap to splash. Hold to pull."},w*0.5,h*0.115+30.0,16.0,BODY,INK,1.0,1)
     let near_x=w*0.5
     let near_y=h*0.5
     let nearest:u64=6
@@ -122,4 +131,45 @@ priv fn constellation(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
         gal_shot(mut c,id,b,1.0,12.0)
     }
     pill(mut c,s,mut hits,42,"Back to reef",box(w*0.5-82.0,h-69.0,164.0,44.0),AQUA)
+}
+
+priv fn contact_step(mut s:State,down:bool,dt:f64) {
+    if s.paused || s.reduced {s.pull=0.0;s.contact=false;s.splash=1.0;return}
+    let d=std.f64.max(dt,0.0)
+    if down && !s.contact {
+        s.splash=0.0
+        s.splash_x=s.w*(s.mx+0.5)
+        s.splash_y=s.h*(s.my+0.5)
+    }
+    s.contact=down
+    let target:f64=if down {1.0} else {0.0}
+    let pull_rate=1.0-std.f64.exp(-d*10.0)
+    s.pull=clamp01(s.pull+(target-s.pull)*pull_rate)
+    s.splash=clamp01(s.splash+d/0.85)
+}
+
+priv fn ripple_offset(s:State,px:f64,py:f64,radius:f64,dist:f64)->Box {
+    if s.paused || s.reduced || !s.sonar {
+        return box(0.0,0.0,0.0,0.0)
+    }
+    let r=std.f64.max(radius,1.0)
+    let cursor_x=s.w*(s.mx+0.5)
+    let cursor_y=s.h*(s.my+0.5)
+    let to_x=cursor_x-px
+    let to_y=cursor_y-py
+    let attract=s.pull*smooth(clamp01(1.0-dist/(r*1.5)))
+    let ax=to_x*0.88*attract
+    let ay=to_y*0.88*attract
+    if s.splash>=1.0 {return box(ax,ay,0.0,0.0)}
+    let ex=px-s.splash_x
+    let ey=py-s.splash_y
+    let ed=std.f64.sqrt(ex*ex+ey*ey)
+    let dir_x=if ed>0.001 {ex/ed} else {0.0}
+    let dir_y=if ed>0.001 {ey/ed} else {0.0}
+    let wave_r=r*(0.04+1.87*s.splash)
+    let q=(ed-wave_r)/(0.22*r)
+    let ring=std.f64.exp(-q*q)
+    let wave=(1.0-s.splash)*smooth(clamp01(s.splash*4.0))
+    let push=r*0.23*ring*wave
+    box(ax+dir_x*push,ay+dir_y*push,0.0,0.0)
 }

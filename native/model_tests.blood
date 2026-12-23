@@ -626,3 +626,36 @@ test "project viewports keep walkthrough and contact distinct" {
     action(mut state,6)
     assert state.target==last_page(state)
 }
+
+test "hold pulls nearby particles toward cursor" {
+    let s = State{w:200.0,h:200.0}
+    s.sonar = true
+    s.mx = 0.0
+    s.my = 0.0
+    for i in 0..57 {
+        contact_step(mut s, true, 1.0 / 60.0)
+    }
+    let px:f64 = 40.0
+    let py:f64 = 25.0
+    let dist = std.f64.sqrt(px * px + py * py)
+    let d = ripple_offset(s, 100.0+px, 100.0+py, 100.0, dist)
+    assert d.x * px + d.y * py < 0.0
+    assert d.x * d.x + d.y * d.y > 0.0
+}
+
+test "reduced motion suppresses pull and splash" {
+    let s = State{w:200.0,h:200.0}
+    s.sonar = true
+    s.reduced = true
+    s.mx = 0.0
+    s.my = 0.0
+    for i in 0..57 {
+        contact_step(mut s, true, 1.0 / 60.0)
+    }
+    let px:f64 = 40.0
+    let py:f64 = 25.0
+    let dist = std.f64.sqrt(px * px + py * py)
+    let d = ripple_offset(s, 100.0+px, 100.0+py, 100.0, dist)
+    assert std.f64.abs(d.x) < 1.0e-9
+    assert std.f64.abs(d.y) < 1.0e-9
+}

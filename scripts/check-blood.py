@@ -368,7 +368,7 @@ def check_host_files(root, base_path, errors):
     if not base_dir.is_relative_to(root) or not base_dir.is_dir():
         errors.append(f"staged asset directory missing: {base_path}")
         return
-    manifest = Path(__file__).resolve().parents[1] / "web" / "host.sha256"
+    manifest = Path(__file__).resolve().parents[1] / "web" / "runtime.sha256"
     try:
         raw = manifest.read_text(encoding="utf-8")
     except (OSError, UnicodeError) as exc:
@@ -382,7 +382,7 @@ def check_host_files(root, base_path, errors):
             continue
         parts = line.split(None, 1)
         if len(parts) != 2 or not re.fullmatch(r"[0-9a-f]{64}", parts[0].lower()):
-            errors.append(f"bad host.sha256 line {line_number}: {line!r}")
+            errors.append(f"bad runtime.sha256 line {line_number}: {line!r}")
             continue
         digest = parts[0].lower()
         rel = parts[1].lstrip("*").strip().replace("\\", "/")
@@ -392,16 +392,16 @@ def check_host_files(root, base_path, errors):
             or not rel.startswith("host/")
             or not rel.endswith(".js")
         ):
-            errors.append(f"bad host.sha256 path {rel!r}")
+            errors.append(f"bad runtime.sha256 path {rel!r}")
             continue
         entries.append((digest, rel))
 
-    if len(entries) != 6:
-        errors.append(f"host.sha256 must list six host JS files, found {len(entries)}")
+    if len(entries) != 7:
+        errors.append(f"runtime.sha256 must list seven runtime JS files, found {len(entries)}")
     expected = set()
     for digest, rel in entries:
         if rel in expected:
-            errors.append(f"duplicate host.sha256 path: {rel}")
+            errors.append(f"duplicate runtime.sha256 path: {rel}")
             continue
         expected.add(rel)
         target = (base_dir / rel).resolve()
@@ -432,7 +432,7 @@ def check_host_files(root, base_path, errors):
             if extra:
                 errors.append(f"unexpected host JS files: {', '.join(extra)}")
 
-    for rel, kind in (("surface.wasm", "wasm"), ("host/ui.wgsl", "wgsl")):
+    for rel, kind in (("surface.wasm", "wasm"), ("host/ui.wgsl", "wgsl"), ("host/reef.vert","glsl"), ("host/reef.frag","glsl")):
         target = (base_dir / rel).resolve()
         if not target.is_relative_to(root) or not target.is_file():
             errors.append(f"missing runtime file: {base_path}{rel}")
@@ -447,7 +447,7 @@ def check_host_files(root, base_path, errors):
                 errors.append(f"cannot read WGSL {base_path}{rel}: {exc}")
             else:
                 if not text.strip():
-                    errors.append(f"empty WGSL: {base_path}{rel}")
+                    errors.append(f"empty shader: {base_path}{rel}")
 
 
 def main(argv):

@@ -330,3 +330,11 @@ priv fn signal_seed(c:Canvas,s:State,i:u64) -> Box {
     let y=s.h*ocean_frac(2.1746*k)
     box(x,y,0.0,0.0)
 }
+
+priv fn gal_shot(mut c:Canvas, id: u64, b: Box, alpha: f64, radius: f64) {
+    fill(mut c, box(b.x + 8.0, b.y + 10.0, b.w, b.h), radius, 0x010b12, 0.45 * alpha)
+    fill(mut c, b, radius, 0x0a222d, alpha)
+    begin_clip(mut c, b, radius)
+    picture(mut c, id, b, alpha)
+    end_clip(mut c)
+}

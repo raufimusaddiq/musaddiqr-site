@@ -54,7 +54,7 @@ priv fn pack(cells:[u8]) -> str {
 }
 
 priv fn make() -> u8 needs {std.sys.Fs} fails {std.sys.IoError} {
-    let bytes=std.sys.Fs.read("../../native/assets/display.ttf")?
+    let bytes=std.sys.Fs.read("../../art/display.ttf")?
     let .Some(font)=load_font(bytes.view_of(),30) else {return 1}
     let cells=Vec.filled<u8>(192*66,48)
     row(mut cells.slice_mut(0,cells.len()),font,"Raufi",28)

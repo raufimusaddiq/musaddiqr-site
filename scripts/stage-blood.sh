@@ -22,37 +22,10 @@ target=$(CDPATH= cd -- "$target_arg" && pwd -P) || die "cannot resolve target si
 repo=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P) || die "cannot resolve repository root"
 web="$repo/web"
 dist="$web/dist"
-host_manifest="$web/host.sha256"
-
-[ -d "$dist" ] || die "missing built output: $dist"
-[ -f "$dist/index.html" ] && [ ! -L "$dist/index.html" ] || die "missing web/dist/index.html"
-[ -f "$host_manifest" ] && [ ! -L "$host_manifest" ] || die "missing web/host.sha256"
-
-# Verify the six official host modules through web/host.sha256.
-declare -A host_seen=()
-host_count=0
-while IFS= read -r line || [ -n "$line" ]; do
-  case "$line" in ''|'#'*) continue ;; esac
-  read -r digest rel extra <<<"$line"
-  [ -n "${digest:-}" ] && [ -n "${rel:-}" ] && [ -z "${extra:-}" ] || die "malformed web/host.sha256"
-  [[ $digest =~ ^[0-9a-f]{64}$ ]] || die "malformed digest in web/host.sha256"
-  case "$rel" in
-    host/abi.js|host/editor.js|host/host.js|host/render.js|host/trap.js|host/window.js) ;;
-    *) die "unexpected entry in web/host.sha256: $rel" ;;
-  esac
-  [ -z "${host_seen[$rel]:-}" ] || die "duplicate entry in web/host.sha256: $rel"
-  host_seen[$rel]=1
-  host_count=$((host_count + 1))
-done < "$host_manifest"
-[ "$host_count" -eq 6 ] || die "web/host.sha256 must list six host modules"
-for name in abi editor host render trap window; do
-  [ -n "${host_seen[host/$name.js]:-}" ] || die "web/host.sha256 is missing host/$name.js"
-done
-( cd "$web" && sha256sum -c --quiet host.sha256 ) || die "web/host.sha256 verification failed"
-for name in abi editor host render trap window; do
-  cmp -s -- "$web/host/$name.js" "$dist/host/$name.js" \
-    || die "web/dist/host/$name.js does not match the official host module"
-done
+[ -d "$dist" ] && [ -f "$dist/index.html" ] && [ ! -L "$dist/index.html" ] || die "missing built index"
+# Verify both pristine upstream sources and the seven reviewed runtime modules.
+(cd "$web" && sha256sum -c --quiet host.sha256) || die "upstream source verification failed"
+(cd "$dist" && sha256sum -c --quiet "$web/runtime.sha256") || die "browser release verification failed"
 
 # Validate the page before touching the target.
 if grep -Eiq 'noindex' "$dist/index.html"; then
@@ -80,13 +53,13 @@ for dir in notices art; do
   [ -z "$unsafe" ] || die "unsafe entry in web/dist/$dir: $unsafe"
 done
 actual_host=$(find "$dist/host" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort)
-expected_host=$(printf '%s\n' abi.js editor.js host.js render.js trap.js ui.wgsl window.js | sort)
+expected_host=$(printf '%s\n' abi.js editor.js host.js render.js trap.js ui.wgsl window.js webgl.js reef.vert reef.frag | sort)
 [ "$actual_host" = "$expected_host" ] \
-  || die "web/dist/host must contain exactly the six host modules and ui.wgsl"
+  || die "web/dist/host must contain the reviewed modules and shaders"
 
 for rel in \
   host/abi.js host/editor.js host/host.js host/render.js host/trap.js host/window.js \
-  host/ui.wgsl surface.wasm reef.css; do
+  host/webgl.js host/reef.vert host/reef.frag host/ui.wgsl surface.wasm reef.css; do
   [ -f "$dist/$rel" ] && [ ! -L "$dist/$rel" ] || die "missing web/dist/$rel"
 done
 
@@ -94,7 +67,7 @@ done
 manifest=$(cd "$dist" && {
   printf '%s\n' \
     host/abi.js host/editor.js host/host.js host/render.js host/trap.js host/window.js \
-    host/ui.wgsl surface.wasm reef.css
+    host/webgl.js host/reef.vert host/reef.frag host/ui.wgsl surface.wasm reef.css
   find notices art -type f -print
 } | sort) || die "cannot list staged files"
 
@@ -102,7 +75,7 @@ mapfile -t files <<< "$manifest"
 [ "${#files[@]}" -gt 0 ] || die "no files to stage"
 for rel in "${files[@]}"; do
   case "$rel" in
-    host/abi.js|host/editor.js|host/host.js|host/render.js|host/trap.js|host/window.js|host/ui.wgsl)
+    host/abi.js|host/editor.js|host/host.js|host/render.js|host/trap.js|host/window.js|host/ui.wgsl|host/webgl.js|host/reef.vert|host/reef.frag)
       ;;
     surface.wasm|reef.css)
       ;;

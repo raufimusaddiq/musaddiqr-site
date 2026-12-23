@@ -53,6 +53,7 @@ priv fn canvas_ray(mut c:Canvas,s:State) {
 }
 
 priv fn ocean(mut c:Canvas,s:State) {
+    seascape(mut c,s)
     let t=s.phase*OCEAN_TAU
     let z=smooth(s.scroll*0.89)
     let cover=if s.opening {0.0} else if s.sonar {0.22} else {0.10+0.41*z}
@@ -64,7 +65,7 @@ priv fn ocean(mut c:Canvas,s:State) {
         grid(mut c,11,1,32,5)
         grid(mut c,12,54,14,1)
         canvas_ray(mut c,s)
-        if s.opening {wing_wake(mut c,s);return}
+        if s.opening {wing_wake(mut c,s);wake_trail(mut c,s);return}
     }
     if !s.sonar && !s.opening && s.scroll<0.32 {
         c.shapes.push(Quad{kind:18,rect:rect(box(0.0,0.0,s.w*0.68,s.h*0.223)),extra:pair(s.phase,0.0),end:pair(s.yaw,s.tilt)})
@@ -84,13 +85,11 @@ priv fn ocean(mut c:Canvas,s:State) {
             let u=(i%6).to_f64()
             let x=s.w*(0.5+side*(0.35+0.054*std.f64.sin(2.0*t+k*0.49)+0.036*std.f64.sin(3.0*k))-0.038*s.yaw)
             let y=s.h*(0.34+0.036*u+0.086*std.f64.sin(3.0*t+k*0.44)-0.055*side-0.072*s.tilt)
-            let dx=x-(s.mx+0.5)*s.w
-            let dy=y-(s.my+0.5)*s.h
-            let repel=1.54*std.f64.exp(-(dx*dx+dy*dy)/16000.0)
-            let size=std.f64.min(51.0,s.w*0.05)*(0.64+0.31*std.f64.cos(k))
+            let school=swim_target(s,x,y,k,side)
+            let size=std.f64.min(61.0,s.w*0.076)*(0.64+0.31*std.f64.cos(k))
             let a=0.9*(1.0-smooth(s.scroll))*s.leave
             let fish=color(c,if side>0.0 {0xffde73} else {0xff7341},a)
-            let area=box(x+dx*repel-size*0.5,y+dy*repel-size*0.2,size,size*0.4)
+            let area=box(school.x-size*0.5,school.y-size*0.2,size,size*0.4)
             // The 2D host has rounded rectangles only. These short strips
             // give the fish their eyes and forked tails in fallback mode.
             let eye=color(c,0x06182a,a)
@@ -105,10 +104,42 @@ priv fn ocean(mut c:Canvas,s:State) {
             }
         }
     }
+    current_lights(mut c,s)
+    pelagic(mut c,s)
+    wake_trail(mut c,s)
     for i in 0..76 {
         let k=i.to_f64()
         let x=ocean_frac(k*0.618034+0.024*std.f64.sin(t+k)-s.yaw*0.055)*s.w
         let y=ocean_frac(k*0.38335-3.0*s.phase+0.019*std.f64.cos(t*2.0+k)-0.06*s.scroll-0.084*s.tilt)*s.h
         dot(mut c,x,y,0.6+(i%7).to_f64()*0.16,0xacecf7,0.14+0.14*std.f64.sin(k+t))
     }
+}
+
+// A tap sends the school outward. As a hold builds, the two species
+// circle the touch point in opposite directions instead.
+priv fn swim_target(s:State,x:f64,y:f64,k:f64,side:f64) -> Box {
+    if s.reduced || s.paused {return box(x,y,0.0,0.0)}
+    let cx=(s.mx+0.5)*s.w
+    let cy=(s.my+0.5)*s.h
+    let dx=x-cx
+    let dy=y-cy
+    let span=std.f64.min(s.w,s.h)
+    let repel=1.54*std.f64.exp(-(dx*dx+dy*dy)/(span*span*0.035))
+    let orbit=span*(0.082+ocean_frac(k*0.764)*0.092)
+    let angle=k*2.39996+side*s.time*1.7
+    let pull=smooth((s.pull-0.35)/0.65)
+    let xx=x+dx*repel
+    let yy=y+dy*repel
+    let tx=cx+std.f64.cos(angle)*orbit
+    let ty=cy+std.f64.sin(angle)*orbit*0.68
+    box(xx+(tx-xx)*pull,yy+(ty-yy)*pull,0.0,0.0)
+}
+
+test "fish circle a sustained touch, with no response in reduced motion" {
+    let s=State{w:390.0,h:844.0,pull:1.0}
+    let dst=swim_target(s,40.0,258.0,2.0,-1.0)
+    assert std.f64.abs(dst.x-195.0)<80.0 && std.f64.abs(dst.y-422.0)<80.0
+    s.reduced=true
+    let still=swim_target(s,40.0,258.0,2.0,-1.0)
+    assert still.x==40.0 && still.y==258.0
 }

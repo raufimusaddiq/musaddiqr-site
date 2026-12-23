@@ -1,0 +1,134 @@
+namespace reef
+
+test "scale_planes halves every plane geometry while keeping ink and flags" {
+    let c=canvas()
+    let ink=color(c,0x112233,0.5)
+    let fill=color(c,0xffcc93,1.0)
+    let clip=rect(box(8.0,12.0,380.0,820.0))
+    let pattern:u64=0x0001000100010001
+    c.shapes.push(Quad{rect:rect(box(10.0,20.0,100.0,50.0)),clip:clip,kind:0,flags:7,radii:half(12.0)*pattern,fill:fill})
+    c.shapes.push(Quad{rect:rect(box(16.0,32.0,40.0,80.0)),clip:clip,kind:5,fill:fill,end:ink,shadow:half(1.0)})
+    c.shapes.push(Quad{kind:7,rect:rect(box(30.0,40.0,60.0,60.0)),clip:clip,radii:half(30.0)*pattern,extra:half(3.0),end:ink})
+    c.shapes.push(Quad{kind:8,rect:rect(box(70.0,80.0,20.0,4.0)),clip:clip,radii:half(2.0)*pattern,fill:ink,extra:pair(70.0,80.0),end:pair(90.0,84.0)})
+    c.shapes.push(Quad{kind:9,rect:rect(box(0.0,0.0,390.0,844.0)),extra:pair(0.25,0.75),fill:ink,end:pair(-0.125,0.5),shadow:pair(0.33,0.44)})
+    c.shapes.push(Quad{kind:10,extra:17,end:18u64|(5u64<<32)})
+    c.shapes.push(Quad{kind:13,rect:rect(box(100.0,120.0,50.0,20.0)),clip:clip,radii:half(10.0)*pattern,fill:fill,extra:pair(-1.0,3.5)})
+    c.shapes.push(Quad{kind:14,rect:rect(box(20.0,30.0,16.0,16.0)),clip:clip,radii:half(8.0)*pattern,extra:half(1.5),end:ink})
+    c.shapes.push(Quad{kind:15,rect:rect(box(200.0,200.0,20.0,20.0)),clip:clip,radii:half(10.0)*pattern,fill:ink})
+    c.shapes.push(Quad{kind:16,rect:rect(box(40.0,50.0,60.0,200.0)),clip:clip,fill:ink,extra:pair(0.08,0.6)})
+    c.shapes.push(Quad{kind:17,clip:rect(box(100.0,200.0,80.0,60.0)),extra:pair(12.0,0.25),fill:ink,radii:half(1.5)})
+    c.shapes.push(Quad{kind:18,rect:rect(box(0.0,0.0,260.0,200.0)),extra:pair(0.25,0.0),end:pair(0.125,-0.25)})
+    c.runs.push(Run{rect:rect(box(10.0,30.0,120.0,20.0)),clip:clip,start:2,count:5,size:320,face:3,align:1,rgba:0x12345678,shift:9})
+    c.controls.push(Control{id:512,parent:3,area:rect(box(40.0,60.0,80.0,90.0)),start:4,count:6,value:7,position:8,role:7,flags:8})
+    let shapes=c.shapes.len()
+    let runs=c.runs.len()
+    let controls=c.controls.len()
+    scale_planes(mut c)
+    assert c.shapes.len()==shapes
+    assert c.runs.len()==runs
+    assert c.controls.len()==controls
+    // Kind 0: rect, clip and radii scale; kind, flags and fill stay.
+    assert c.shapes[0].rect.x==5.0f32 && c.shapes[0].rect.y==10.0f32
+    assert c.shapes[0].rect.w==50.0f32 && c.shapes[0].rect.h==25.0f32
+    assert c.shapes[0].clip.x==4.0f32 && c.shapes[0].clip.y==6.0f32
+    assert c.shapes[0].clip.w==190.0f32 && c.shapes[0].clip.h==410.0f32
+    assert c.shapes[0].radii==half(6.0)*pattern
+    assert c.shapes[0].kind==0 && c.shapes[0].flags==7 && c.shapes[0].fill==fill
+    // Kind 5: gradient flag is not a coordinate.
+    assert c.shapes[1].rect.x==8.0f32 && c.shapes[1].rect.w==20.0f32
+    assert c.shapes[1].shadow==half(1.0) && c.shapes[1].end==ink
+    // Kind 7 and 14: pulse radius and width both scale; ink stays.
+    assert c.shapes[2].rect.x==15.0f32 && c.shapes[2].rect.w==30.0f32
+    assert c.shapes[2].radii==half(15.0)*pattern && c.shapes[2].extra==half(1.5)
+    assert c.shapes[2].end==ink
+    // Kind 8: packed start and end endpoints follow the rect.
+    assert c.shapes[3].radii==half(1.0)*pattern
+    assert c.shapes[3].extra==pair(35.0,40.0)
+    assert c.shapes[3].end==pair(45.0,42.0)
+    assert c.shapes[3].fill==ink
+    // Kind 9: rect scales, scene timing/normalized state stays.
+    assert c.shapes[4].rect.w==195.0f32 && c.shapes[4].rect.h==422.0f32
+    assert c.shapes[4].extra==pair(0.25,0.75)
+    assert c.shapes[4].end==pair(-0.125,0.5)
+    assert c.shapes[4].shadow==pair(0.33,0.44)
+    assert c.shapes[4].fill==ink
+    // Kind 10: grid index and dimensions stay.
+    assert c.shapes[5].extra==17 && c.shapes[5].end==(18u64|(5u64<<32))
+    // Kind 13: fish size and radius scale; phase stays.
+    assert c.shapes[6].rect.w==25.0f32 && c.shapes[6].rect.h==10.0f32
+    assert c.shapes[6].radii==half(5.0)*pattern
+    assert c.shapes[6].extra==pair(-1.0,3.5) && c.shapes[6].fill==fill
+    assert c.shapes[7].radii==half(4.0)*pattern && c.shapes[7].extra==half(0.75)
+    assert c.shapes[7].end==ink
+    // Kind 15: glow geometry and radius scale.
+    assert c.shapes[8].rect.x==100.0f32 && c.shapes[8].rect.w==10.0f32
+    assert c.shapes[8].radii==half(5.0)*pattern && c.shapes[8].fill==ink
+    // Kind 16: beam rect scales; normalized shift and drift stay.
+    assert c.shapes[9].rect.x==20.0f32 && c.shapes[9].rect.w==30.0f32
+    assert c.shapes[9].extra==pair(0.08,0.6) && c.shapes[9].fill==ink
+    // Kind 17: ring arc center, radii and width scale; angles stay.
+    assert c.shapes[10].clip.x==50.0f32 && c.shapes[10].clip.y==100.0f32
+    assert c.shapes[10].clip.w==40.0f32 && c.shapes[10].clip.h==30.0f32
+    assert c.shapes[10].radii==half(0.75)
+    assert c.shapes[10].extra==pair(12.0,0.25) && c.shapes[10].fill==ink
+    // Kind 18: water rect scales; scene state stays.
+    assert c.shapes[11].rect.w==130.0f32 && c.shapes[11].rect.h==100.0f32
+    assert c.shapes[11].extra==pair(0.25,0.0)
+    assert c.shapes[11].end==pair(0.125,-0.25)
+    // Runs: rect, clip and label size scale; text identity and ink stay.
+    assert c.runs[0].rect.x==5.0f32 && c.runs[0].rect.y==15.0f32
+    assert c.runs[0].rect.w==60.0f32 && c.runs[0].rect.h==10.0f32
+    assert c.runs[0].clip.x==4.0f32 && c.runs[0].clip.h==410.0f32
+    assert c.runs[0].size==160
+    assert c.runs[0].start==2 && c.runs[0].count==5
+    assert c.runs[0].face==3 && c.runs[0].align==1
+    assert c.runs[0].rgba==0x12345678 && c.runs[0].shift==9
+    // Controls: only the area halves.
+    assert c.controls[0].area.x==20.0f32 && c.controls[0].area.y==30.0f32
+    assert c.controls[0].area.w==40.0f32 && c.controls[0].area.h==45.0f32
+    assert c.controls[0].id==512 && c.controls[0].parent==3
+    assert c.controls[0].start==4 && c.controls[0].count==6
+    assert c.controls[0].value==7 && c.controls[0].position==8
+    assert c.controls[0].role==7 && c.controls[0].flags==8
+}
+
+test "scale_planes keeps ocean timing, grid dimensions and ink" {
+    let c=canvas()
+    let s=State{w:390.0,h:844.0,opening:false,leave:0.7,phase:0.25,yaw:0.125,tilt:-0.25,scroll:0.2}
+    ocean(mut c,s)
+    let count=c.shapes.len()
+    let first=c.shapes[0]
+    let cell=c.shapes[1]
+    assert first.kind==9 && cell.kind==10
+    scale_planes(mut c)
+    assert c.shapes.len()==count
+    assert c.shapes[0].kind==9
+    assert c.shapes[0].rect.x==0.0f32 && c.shapes[0].rect.y==0.0f32
+    assert c.shapes[0].rect.w==195.0f32 && c.shapes[0].rect.h==422.0f32
+    assert c.shapes[0].extra==first.extra
+    assert c.shapes[0].end==first.end
+    assert c.shapes[0].shadow==first.shadow
+    assert c.shapes[0].fill==first.fill
+    assert c.shapes[1].kind==10
+    assert c.shapes[1].extra==cell.extra
+    assert c.shapes[1].end==cell.end
+}
+
+test "dense phones keep logical touch points across resize" {
+    let handle=open_surface(195.0f32,422.0f32,true)
+    let h:[u32;32]=[0u32;32]
+    assert step_surface(handle,1,2,0,3120,6752,mut h)==1
+    let app=std.hot.box_take<Browser>(handle)
+    assert app.s.w==390.0 && app.s.h==844.0
+    assert app.c.shapes[0].rect.w==195.0f32
+    std.hot.box_put(handle,move app)
+    assert step_surface(handle,2,4,0,1560,2752,mut h)==1
+    assert step_surface(handle,3,5,0,1560,2752,mut h)==1
+    let active=std.hot.box_take<Browser>(handle)
+    assert active.s.sonar
+    std.hot.box_put(handle,move active)
+    assert step_surface(handle,4,2,0,20480,12800,mut h)==1
+    let wide=std.hot.box_take<Browser>(handle)
+    assert wide.s.w==1280.0 && wide.s.h==800.0
+    assert wide.c.shapes[0].rect.w==1280.0f32
+}

@@ -29,6 +29,13 @@ priv struct State {
     echo: f64 = 0.0
     ping_x: f64 = 0.5
     ping_y: f64 = 0.5
+    wake:f64 = 0.0
+    touching: bool = false
+    contact: bool = false
+    pull: f64 = 0.0
+    splash: f64 = 1.0
+    splash_x: f64 = 0.0
+    splash_y: f64 = 0.0
 }
 
 pub fn clamp01(x: f64) -> f64 {
@@ -152,6 +159,10 @@ pub fn pointer(mut s: State, x: f64, y: f64) {
             s.phase=clamp01(s.phase+(nx-s.mx)*s.w/s.scrub_width)
         } else {s.phase = mdl_wrap(s.phase + nx - s.mx)}
     }
+    if !s.paused && !s.reduced {
+        let speed=std.f64.abs(nx-s.mx)+std.f64.abs(ny-s.my)
+        s.wake=clamp01(s.wake+speed*4.3)
+    }
     s.mx = nx
     s.my = ny
 }
@@ -166,6 +177,11 @@ pub fn step(mut s: State, dt: f64) {
         s.opening = false
         s.leave = 1.0
     }
+    if s.sonar || s.touching || s.contact || s.splash<1.0 || s.pull>0.0001 {
+        let down=s.touching
+        contact_step(mut s,down,d)
+    }
+    s.wake=if s.paused || s.reduced {0.0} else {s.wake*std.f64.exp(-4.5*d)}
     if s.sonar {s.echo=if s.reduced || s.paused {1.0} else {clamp01(s.echo+d*0.75)}}
     if s.toast > 0.0 {
         s.toast -= d
@@ -286,6 +302,13 @@ pub fn action(mut s: State, id: u64) {
         s.modal = 6
     } else if id == 40 {
         s.drag = !s.drag
+    } else if id >= 60 && id <= 65 {
+        s.path = if id == 62 {2} else if id == 65 {3} else if id == 61 || id == 64 {1} else {0}
+        mdl_go(mut s, last_page(s) - 2.0)
+        mdl_replay(mut s)
+    } else if id == 66 {
+        s.broken = !s.broken
+        mdl_replay(mut s)
     }
 }
 

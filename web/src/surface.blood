@@ -7,6 +7,7 @@ priv struct Browser {
     c:Canvas
     s:State
     hits:Vec<Hit>
+    half_size:bool = false
     focus:u64 = 0
     now:u64 = 0
     reveal:f64 = 1.0
@@ -19,13 +20,28 @@ priv struct Browser {
     drag_max:f64 = 0.0
     drag_from:f64 = 0.0
     down_ns:u64 = 0
+    axis:i32 = 0
+    vel:f64 = 0.0
+    glide:f64 = 0.0
+    last_ns:u64 = 0
+    last_y:f64 = 0.0
+    intro:bool = false
+    rest:bool = false
+}
+
+// CSS halves the host viewport on high-density portrait phones. Those
+// host widths are disjoint from the interactive site's 356px minimum.
+priv fn half_surface(w:f64,h:f64) -> bool {
+    w>=178.0 && w<=280.0 && h>=270.0
 }
 
 @export("open_surface")
 pub fn open_surface(w:f32,h:f32,reduced:bool) -> u64 {
     if !(w>0.0f32 && h>0.0f32) {return 0}
-    let s=State{w:w.to_f64(),h:h.to_f64(),reduced}
-    std.hot.box_new(Browser{c:canvas(),s,hits:Vec.with_capacity<Hit>(48)})
+    let half_size=half_surface(w.to_f64(),h.to_f64())
+    let k:f64=if half_size {2.0} else {1.0}
+    let s=State{w:w.to_f64()*k,h:h.to_f64()*k,reduced}
+    std.hot.box_new(Browser{c:canvas(),s,half_size,hits:Vec.with_capacity<Hit>(48)})
 }
 
 @export("close_surface")
@@ -58,6 +74,13 @@ priv fn describe(s:State,id:u64) -> str {
         23=>"Release"
         24=>"All good"
         25=>"Break it"
+        60=>"Try the handoff scenario"
+        61=>"Try the missions scenario"
+        62=>"Try the scheduled job scenario"
+        63=>"Try the coding agent scenario"
+        64=>"Try the review gate scenario"
+        65=>"Try the one owner scenario"
+        66=>"Toggle success and failure"
         26=>"Privacy"
         27=>"Terms"
         28=>"Open image"
@@ -110,7 +133,8 @@ priv fn at_point(app:Browser,x:f64,y:f64) -> u64 {
     for item in app.c.controls {
         if item.id==512 || item.id==275 {
             let r=item.area
-            if x>=r.x.to_f64() && y>=r.y.to_f64() && x<(r.x+r.w).to_f64() && y<(r.y+r.h).to_f64() {return item.id}
+            let k:f64=if app.half_size {0.5} else {1.0}
+            if x*k>=r.x.to_f64() && y*k>=r.y.to_f64() && x*k<(r.x+r.w).to_f64() && y*k<(r.y+r.h).to_f64() {return item.id}
         }
     }
     0
@@ -125,22 +149,62 @@ priv fn page_ceil(x:f64) -> f64 {
 }
 
 priv fn in_projects(x:f64) -> bool {
-    x>=0.5 && x<=7.5
+    x>=0.0 && x<=7.5
+}
+
+priv fn drag_scroll(mut app:Browser,dy:f64) {
+    if app.s.modal>0 || app.s.sonar || dy==0.0 {return}
+    if app.s.opening {action(mut app.s,1);return}
+    if app.s.leave>=0.48 {
+        scroll_by(mut app.s,dy/app.s.h)
+        app.s.scroll=app.s.target
+    }
+}
+
+priv fn glide_step(mut app:Browser,dt:f64) {
+    if app.glide==0.0 {return}
+    if app.s.modal!=0 || app.s.sonar || app.s.opening || app.s.paused || app.s.reduced || app.down {
+        app.glide=0.0
+        return
+    }
+    if dt<=0.0 {return}
+    let d=app.glide*(1.0-std.f64.exp(-5.0*dt))/5.0
+    let before=app.s.target
+    scroll_by(mut app.s,d)
+    let moved=app.s.target-before
+    app.s.scroll=app.s.target
+    if std.f64.abs(moved)<std.f64.abs(d)*0.5 {app.glide=0.0;return}
+    app.glide*=std.f64.exp(-5.0*dt)
+    if std.f64.abs(app.glide)<0.015 {
+        app.glide=0.0
+        if in_projects(app.s.target) {
+            let target=page_round(app.s.target)
+            let delta=target-app.s.target
+            if delta!=0.0 {scroll_by(mut app.s,delta)}
+            app.s.target=target
+        }
+    }
 }
 
 priv fn settle_drag(mut app:Browser,x:f64,y:f64) {
-    if app.s.modal!=0 || app.s.sonar || app.s.opening || app.s.leave<0.48 || app.s.drag || app.drag_max<=7.0 {return}
+    if app.s.modal!=0 || app.s.sonar || app.s.opening || app.s.leave<0.48 || app.s.drag || app.intro || app.drag_max<=7.0 {return}
     if !in_projects(app.drag_from) && !in_projects(app.s.target) {return}
+    if app.axis==-1 {return}
     let dy=y-app.py
     let last=last_page(app.s)
-    let dt=if app.now>app.down_ns && app.down_ns>0 {(app.now-app.down_ns).to_f64()/1000000000.0} else {0.0}
-    let speed=if dt>0.0 {std.f64.abs(dy)/dt} else {0.0}
-    let vertical=std.f64.abs(dy)>=std.f64.abs(x-app.px)
-    let flick=vertical && std.f64.abs(dy)>=std.f64.max(24.0,app.s.h*0.03) && (dt==0.0 || speed>=300.0)
-    let page=if app.drag_max>=app.s.h*0.15 && (!flick || std.f64.abs(dy)>=app.s.h*0.5) {
+    let vertical=app.axis==1 || (app.axis==0 && std.f64.abs(dy)>=std.f64.abs(x-app.px) && std.f64.abs(dy)>7.0)
+    if !vertical {return}
+    let age=if app.now>=app.last_ns {(app.now-app.last_ns).to_f64()/1000000000.0} else {0.0}
+    let instant=app.now==app.down_ns
+    let speed=if instant || age<=0.15 {std.f64.abs(app.vel)} else {0.0}
+    let travel=app.drag_max
+    let flick=travel>=std.f64.max(24.0,app.s.h*0.03) && (instant || speed>=300.0)
+    let forward=app.vel>0.0 || (app.vel==0.0 && dy<0.0)
+    let from_hero=app.drag_from<0.5 && dy<0.0 && travel>=app.s.h*0.22
+    let page=if (flick || from_hero) && travel<app.s.h*0.5 {
+        if forward {std.f64.floor(app.drag_from)+1.0} else {page_ceil(app.drag_from)-1.0}
+    } else if flick || travel>=app.s.h*0.15 {
         page_round(app.s.target)
-    } else if flick {
-        if dy<0.0 {std.f64.floor(app.s.target)+1.0} else {page_ceil(app.s.target)-1.0}
     } else {
         page_round(app.drag_from)
     }
@@ -152,8 +216,10 @@ priv fn settle_drag(mut app:Browser,x:f64,y:f64) {
 }
 
 priv fn route(mut app:Browser,kind:u32,mods:u32,a:i32,b:i32) {
-    let x=a.to_f64()/16.0
-    let y=b.to_f64()/16.0
+    if kind==2 {app.half_size=half_surface(a.to_f64()/16.0,b.to_f64()/16.0)}
+    let units:f64=if app.half_size {8.0} else {16.0}
+    let x=a.to_f64()/units
+    let y=b.to_f64()/units
     match kind {
         2=>{
             if x>0.0 && y>0.0 {
@@ -168,16 +234,37 @@ priv fn route(mut app:Browser,kind:u32,mods:u32,a:i32,b:i32) {
         }
         3=>{
             if app.down && !app.s.drag {
-                if std.f64.abs(x-app.px)+std.f64.abs(y-app.py)>7.0 {app.moved=true}
+                let dx=std.f64.abs(x-app.px)
+                let dy_abs=std.f64.abs(y-app.py)
+                if dx+dy_abs>7.0 {app.moved=true}
                 if app.moved {
-                    app.drag_max=std.f64.max(app.drag_max,std.f64.abs(y-app.py))
-                    scroll(mut app,app.prev_y-y)
-                    app.prev_y=y
+                    if app.axis==0 {app.axis=if dy_abs>=dx {1} else {-1}}
+                    if app.axis==1 {
+                        if !app.s.sonar {app.s.touching=false}
+                        app.drag_max=std.f64.max(app.drag_max,dy_abs)
+                        if app.intro {
+                            if app.s.opening {action(mut app.s,1)}
+                        } else {
+                            let dy=app.prev_y-y
+                            if app.now>app.last_ns {
+                                let span=(app.now-app.last_ns).to_f64()/1000000000.0
+                                let v=(app.last_y-y)/span
+                                app.last_y=y
+                                app.vel=std.f64.max(-6000.0,std.f64.min(6000.0,v))
+                                app.last_ns=app.now
+                            }
+                            if dy!=0.0 {drag_scroll(mut app,dy)}
+                            app.prev_y=y
+                        }
+                    }
                 }
             }
             if a<0 && b<0 && !app.down {
-                pointer(mut app.s,app.s.w*0.5,app.s.h*0.5)
-            } else {pointer(mut app.s,x,y)}
+                if !(app.rest && compact(app.s)) {pointer(mut app.s,app.s.w*0.5,app.s.h*0.5)}
+            } else {
+                pointer(mut app.s,x,y)
+                app.rest=false
+            }
         }
         4=>{
             app.focus=0
@@ -190,7 +277,15 @@ priv fn route(mut app:Browser,kind:u32,mods:u32,a:i32,b:i32) {
             app.drag_max=0.0
             app.drag_from=app.s.target
             app.down_ns=app.now
+            app.axis=0
+            app.vel=0.0
+            app.glide=0.0
+            app.last_ns=app.now
+            app.last_y=y
+            app.intro=app.s.opening
+            app.rest=false
             app.press=at_point(app,x,y)
+            app.s.touching=app.s.modal==0 && (app.press==0 || app.press==1)
             if app.press==40 {
                 seek_tide(mut app.s,app.hits,x)
                 app.s.drag=true
@@ -200,28 +295,60 @@ priv fn route(mut app:Browser,kind:u32,mods:u32,a:i32,b:i32) {
             let id=app.press
             if app.down {
                 let slider=app.s.drag
+                let intro=app.intro
                 let opening=app.s.opening
-                if std.f64.abs(x-app.px)+std.f64.abs(y-app.py)>7.0 {app.moved=true}
+                let dx=std.f64.abs(x-app.px)
+                let dy_abs=std.f64.abs(y-app.py)
+                if dx+dy_abs>7.0 {app.moved=true}
+                if app.axis==0 {
+                    app.axis=if dy_abs>=dx && dy_abs>7.0 {1} else {-1}
+                }
                 if !slider {
-                    app.drag_max=std.f64.max(app.drag_max,std.f64.abs(y-app.py))
+                    app.drag_max=std.f64.max(app.drag_max,dy_abs)
                     if app.moved {
-                        let dy=app.prev_y-y
-                        if dy!=0.0 {scroll(mut app,dy)}
-                        if !opening {settle_drag(mut app,x,y)}
+                        if intro {
+                            if app.s.opening && app.axis==1 {action(mut app.s,1)}
+                        } else if app.axis==1 {
+                            if app.now>app.last_ns && app.last_y!=y {
+                                let span=(app.now-app.last_ns).to_f64()/1000000000.0
+                                let v=(app.last_y-y)/span
+                                app.vel=std.f64.max(-6000.0,std.f64.min(6000.0,v))
+                                app.last_ns=app.now
+                                app.last_y=y
+                            }
+                            let dy=app.prev_y-y
+                            if dy!=0.0 {drag_scroll(mut app,dy)}
+                            app.prev_y=y
+                            if !opening {settle_drag(mut app,x,y)}
+                        }
+                    }
+                    if !intro && app.moved && app.axis==1 && app.s.modal==0 && !app.s.sonar && !app.s.opening && app.s.leave>=0.48 && !app.s.paused && !app.s.reduced {
+                        let age=if app.now>=app.last_ns {(app.now-app.last_ns).to_f64()/1000000000.0} else {0.0}
+                        let v=if age<=0.15 {app.vel} else {0.0}
+                        if std.f64.abs(v)>=250.0 && app.drag_max>=std.f64.max(16.0,app.s.h*0.02) && !in_projects(app.drag_from) && !in_projects(app.s.target) {
+                            app.glide=std.f64.max(-6.0,std.f64.min(6.0,v/app.s.h))
+                        }
                     }
                 }
+                if intro && app.s.opening && app.axis==1 {action(mut app.s,1)}
                 if !app.moved && !slider && at_point(app,x,y)==id {trigger(mut app,id)}
             }
             app.down=false
+            app.s.touching=false
             app.s.drag=false
+            app.axis=0
+            app.vel=0.0
+            app.rest=compact(app.s)
         }
-        6=>scroll(mut app,-y)
+        6=>{app.glide=0.0;scroll(mut app,-y)}
         7=>{
+            app.glide=0.0
             let id=if (a==13 || a==32) && app.focus!=0 {app.focus} else {key(mut app.s,a)}
             trigger(mut app,id)
         }
-        12=>{app.down=false;app.s.drag=false;app.focus=0}
+        12=>{app.down=false;app.s.touching=false;app.s.drag=false;app.axis=0;app.vel=0.0;app.glide=0.0;app.focus=0;app.rest=compact(app.s)}
         17=>{
+            app.glide=0.0
             if mods==1 && a>0 {trigger(mut app,a.to_u64())}
             if mods==2 {app.focus=if a>0 {a.to_u64()} else {0}}
         }
@@ -262,11 +389,21 @@ pub fn step_surface(handle:u64,now:u64,kind:u32,mods:u32,a:i32,b:i32,mut header:
     let entering=app.s.opening
     if kind==2 || (app.s.w>=356.0 && app.s.h>=540.0) {route(mut app,kind,mods,a,b)}
     if app.s.w<356.0 || app.s.h<540.0 {return 1}
+    let settle_rest=app.rest && app.s.modal==0 && !app.s.paused && !app.s.reduced && compact(app.s)
+    let rest_yaw=app.s.yaw
+    let rest_tilt=app.s.tilt
     if app.s.modal==0 {step(mut app.s,dt)}
+    glide_step(mut app,dt)
+    if settle_rest && app.s.modal==0 && !app.s.paused && !app.s.reduced && compact(app.s) {
+        let decay=std.f64.exp(-6.0*dt)
+        app.s.yaw=rest_yaw*decay
+        app.s.tilt=rest_tilt*decay
+    }
     if entering && !app.s.opening {app.reveal=0.0}
     else {app.reveal=clamp01(app.reveal+dt/1.73)}
     if app.s.reduced || app.s.paused || app.s.sonar || app.s.target>0.0 || app.s.modal>0 {app.reveal=1.0}
     render(mut app)
+    if app.half_size {scale_planes(mut app.c)}
     if app.s.modal!=0 {header[1]=64}
     if app.focus!=0 {
         for ctl in app.c.controls {
@@ -276,6 +413,14 @@ pub fn step_surface(handle:u64,now:u64,kind:u32,mods:u32,a:i32,b:i32,mut header:
     }
     let traveling=std.f64.abs(app.s.scroll-app.s.target)>0.00005
     if app.s.modal==0 && ((!app.s.paused && !app.s.reduced) || traveling) {header[1]=4}
+    // A move already paints synchronously in the host. Don't queue a second
+    // paint for the same touch frame. Resume ambient motion on a quiet finger.
+    if kind==3 && app.down && app.axis==1 && app.moved && header[1]==4 && now<std.u64.MAX-80000000 {
+        let wake=now+80000000
+        header[1]=8
+        header[16]=(wake&0xffffffff).to_u32()
+        header[17]=(wake>>32).to_u32()
+    }
     header[2]=app.c.shapes.len().to_u32()
     header[5]=app.c.runs.len().to_u32()
     header[10]=app.c.words.len().to_u32()

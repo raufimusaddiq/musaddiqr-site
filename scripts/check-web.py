@@ -52,7 +52,7 @@ def main():
               const hs = getComputedStyle(h), ss = getComputedStyle(sig);
               const hr = h.getBoundingClientRect(), sr = sig.getBoundingClientRect();
               return {
-                font: parseFloat(hs.fontSize), height: hr.height, width: hr.width,
+                font: parseFloat(hs.fontSize) * sr.height / Math.max(1, sig.offsetHeight), height: hr.height, width: hr.width,
                 display: hs.display, visibility: hs.visibility, opacity: parseFloat(hs.opacity),
                 sig_display: ss.display, sig_visibility: ss.visibility,
                 sig_width: sr.width, sig_height: sr.height,
@@ -80,7 +80,7 @@ def main():
               const err = document.querySelector('#error');
               return {status, error_hidden: !err || err.hidden, error_text: err?.textContent || ''};
             }""")
-            assert 'WebGPU' in result['status'] or 'Canvas' in result['status'], f'bad status: {result}'
+            assert any(api in result['status'] for api in ('WebGL2', 'WebGPU', 'Canvas')), f'bad status: {result}'
             assert result['error_hidden'] and not result['error_text'], f'error panel: {result}'
             assert not errors, f'page errors: {errors}'
         except Exception:

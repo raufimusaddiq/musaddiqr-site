@@ -19,11 +19,11 @@ test "the unmodified host can read a frame and close it" {
     assert h[1]==4
     assert h[2]>1000
     assert h[5]==1
-    assert h[11]==1
-    let controls:[Control;1]=[Control{id:0,area:Rect{},start:0,count:0};1]
-    assert read_surface_controls(handle,mut controls)==1
-    assert controls[0].id==1
-    assert controls[0].area.w==1280.0f32
+    assert h[11]==2
+    let controls:[Control;2]=[Control{id:0,area:Rect{},start:0,count:0};2]
+    assert read_surface_controls(handle,mut controls)==2
+    assert controls[0].id==768 && controls[1].id==1
+    assert controls[1].area.w==1280.0f32
     let q:[Quad;1]=[Quad{kind:123};1]
     assert read_surface_quads(handle,mut q)==h[2]
     assert q[0].kind==123
@@ -41,7 +41,7 @@ test "pointer release, pause, keyboard sonar, select project, reduced motion" {
     assert step_surface(handle,13,7,0,112,0,mut h)==1
     assert h[1]==0
     assert step_surface(handle,14,7,0,115,0,mut h)==1
-    assert h[11]==7
+    assert h[11]==8
     assert h[2]>=1664
     assert step_surface(handle,15,7,0,49,0,mut h)==1
     assert h[1]==4
@@ -248,4 +248,113 @@ test "a compact reading viewport idles until the app fits" {
     assert step_surface(handle,2,2,0,6240,13504,mut h)==1
     assert h[1]==4 && h[2]>1000
     assert close_surface(handle)
+}
+
+test "vertical drag tracks the finger 1:1 and horizontal drags do not settle" {
+    let app=Browser{s:State{w:390.0,h:844.0,opening:false,leave:1.0},c:canvas(),hits:[]}
+    route(mut app,4,0,1600,11200)
+    route(mut app,3,0,1600,5776)
+    assert app.s.target==app.s.scroll
+    assert app.s.target>0.3
+    route(mut app,5,0,1600,5776)
+    assert app.s.target==1.0 && app.s.scroll>0.3 && app.s.scroll<0.5
+    let flat=Browser{s:State{w:390.0,h:844.0,target:3.0,scroll:3.0,opening:false,leave:1.0},c:canvas(),hits:[]}
+    flat.now=1_000_000_000u64
+    route(mut flat,4,0,1600,8000)
+    flat.now=1_100_000_000u64
+    route(mut flat,3,0,6400,8960)
+    route(mut flat,5,0,6400,8960)
+    assert flat.s.target==3.0
+    assert flat.glide==0.0
+}
+
+test "a flick carries and eases outside project pages" {
+    let app=Browser{s:State{w:390.0,h:844.0,target:9.0,scroll:9.0,opening:false,leave:1.0},c:canvas(),hits:[]}
+    app.now=1_000_000_000u64
+    route(mut app,4,0,1600,10000)
+    app.now=1_100_000_000u64
+    route(mut app,3,0,1600,6800)
+    route(mut app,5,0,1600,6800)
+    assert app.s.target==app.s.scroll
+    assert app.s.target>9.1
+    assert app.glide>0.0
+    let start=app.s.target
+    glide_step(mut app,0.016)
+    assert app.s.target>start
+    assert app.s.target==app.s.scroll
+    let peak=app.glide
+    glide_step(mut app,0.016)
+    assert app.glide<peak
+    for i in 0..200 {glide_step(mut app,0.016)}
+    assert app.glide==0.0
+    assert app.s.target>start
+    let paused=Browser{s:State{w:390.0,h:844.0,target:9.0,scroll:9.0,opening:false,leave:1.0,paused:true},c:canvas(),hits:[]}
+    paused.now=1_000_000_000u64
+    route(mut paused,4,0,1600,10000)
+    paused.now=1_100_000_000u64
+    route(mut paused,3,0,1600,6800)
+    route(mut paused,5,0,1600,6800)
+    assert paused.glide==0.0
+    assert paused.s.target==paused.s.scroll
+}
+
+test "a deliberate fast quarter-height swipe turns a project" {
+    let up=Browser{s:State{w:390.0,h:844.0,target:3.0,scroll:3.0,opening:false,leave:1.0},c:canvas(),hits:[]}
+    up.now=1_000_000_000u64
+    route(mut up,4,0,1600,9600)
+    up.now=1_300_000_000u64
+    route(mut up,3,0,1600,6224)
+    route(mut up,5,0,1600,6224)
+    assert up.s.target==4.0
+    let down=Browser{s:State{w:390.0,h:844.0,target:3.0,scroll:3.0,opening:false,leave:1.0},c:canvas(),hits:[]}
+    down.now=1_000_000_000u64
+    route(mut down,4,0,1600,3200)
+    down.now=1_300_000_000u64
+    route(mut down,3,0,1600,6576)
+    route(mut down,5,0,1600,6576)
+    assert down.s.target==2.0
+}
+
+test "a long drag that skips the opening still stays on the hero" {
+    let app=Browser{s:State{w:390.0,h:844.0,opening:true,leave:0.0},c:canvas(),hits:[]}
+    app.now=1_000_000_000u64
+    route(mut app,4,0,1600,11200)
+    app.now=1_100_000_000u64
+    route(mut app,3,0,1600,3104)
+    step(mut app.s,0.6)
+    app.now=1_800_000_000u64
+    route(mut app,3,0,1600,2000)
+    route(mut app,5,0,1600,2000)
+    assert !app.s.opening
+    assert app.s.target==0.0
+    assert app.s.scroll==0.0
+    assert app.glide==0.0
+}
+
+test "compact touch release keeps the pointer and eases orientation neutral" {
+    let handle=open_surface(390.0f32,844.0f32,false)
+    let h:[u32;32]=[0u32;32]
+    assert step_surface(handle,0,0,0,0,0,mut h)==1
+    assert step_surface(handle,100_000_000,4,0,4800,6400,mut h)==1
+    assert step_surface(handle,200_000_000,3,0,4800,6080,mut h)==1
+    assert step_surface(handle,300_000_000,5,0,4800,6080,mut h)==1
+    assert step_surface(handle,700_000_000,0,0,0,0,mut h)==1
+    let app=std.hot.box_take<Browser>(handle)
+    let mx=300.0/390.0-0.5
+    let my=380.0/844.0-0.5
+    assert std.f64.abs(app.s.mx-mx)<0.00001
+    assert std.f64.abs(app.s.my-my)<0.00001
+    assert std.f64.abs(app.s.yaw)<0.02
+    assert std.f64.abs(app.s.tilt)<0.02
+}
+
+test "moving sideways through the Caldera does not enter the site" {
+    let app=Browser{s:State{w:390.0,h:844.0},c:canvas(),hits:[]}
+    render(mut app)
+    route(mut app,4,0,960,5504)
+    route(mut app,3,0,4880,5664)
+    route(mut app,5,0,4880,5664)
+    assert app.s.opening
+    assert !app.down && !app.s.touching
+    assert app.s.wake>0.0
 }
