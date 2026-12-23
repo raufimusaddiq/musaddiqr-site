@@ -11,6 +11,12 @@ body { margin: 0; overflow: hidden; background: #031925; color: #edfff8; font: 1
 }
 :is(#access,#access-overlay) button { cursor: pointer }
 :is(#access,#access-overlay) button:focus-visible { outline: 2px solid #80efd0; outline-offset: 2px }
+:is(#access,#access-overlay) button[data-id="0000000000000034"] {
+  background: url(art/blood.svg) right 10px center / 69px 19px no-repeat;
+}
+@media (max-width:759px),(max-aspect-ratio:19/20) {
+  :is(#access,#access-overlay) button[data-id="0000000000000034"] { background-position: center bottom 10px }
+}
 :root { --signature-size: min(9vw,15dvh) }
 @media (max-width:759px),(max-aspect-ratio:19/20) {
   :root { --signature-size: min(13.6vw,15dvh) }
@@ -98,6 +104,8 @@ body > nav > a { display: none }
 :is(#access,#access-overlay) button[data-id="0000000000000013"] { --pic: url(art/sorot-thumb.webp) }
 
 @supports (anchor-name: --action) {
+  :is(#access,#access-overlay) button[data-id="0000000000000034"] { anchor-name: --link52 }
+  body:has(:is(#access,#access-overlay) button[data-id="0000000000000034"]) #link52 { display: block; position-anchor: --link52 }
   :is(#access,#access-overlay) button[data-id="000000000000001c"] { anchor-name: --link28 }
   body:has(:is(#access,#access-overlay) button[data-id="000000000000001c"]) #link28 { display: block; position-anchor: --link28 }
   :is(#access,#access-overlay) button[data-id="000000000000001e"] { anchor-name: --link30 }

@@ -223,6 +223,19 @@ priv fn about_page(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
     let _=link(mut c,s,mut hits,31,"Read my résumé",x,ly,size,CORAL)
 }
 
+// The logo is the control's own background, in reef.css. It sits beside the
+// words, or below them where the coral leaves less room.
+priv fn written_in(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
+    let label="Written in"
+    let w=measure(c,label,15.0,BODY)
+    let logo=69.0
+    let area=if compact(s) {box(s.w*0.5-48.0,s.h-74.0,96.0,60.0)}
+        else {box(s.w*0.5-(w+logo+28.0)*0.5,s.h-62.0,w+logo+28.0,44.0)}
+    if compact(s) {text(mut c,label,s.w*0.5,area.y+22.0,15.0,BODY,INK,1.0,1)}
+    else {text(mut c,label,area.x+10.0,area.y+27.0,15.0,BODY,INK,1.0,0)}
+    hits.push(Hit{area,action:52})
+}
+
 priv fn contact_page(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
     let x=s.w*0.5
     let y=s.h*0.4
@@ -238,6 +251,7 @@ priv fn contact_page(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
         let left=x+(i%cols).to_f64()*step_x-(cols.to_f64()-1.0)*0.5*step_x-measure(c,label,15.0,BOLD)*0.5
         let _=link(mut c,s,mut hits,id,label,left,k+s.w*0.062+82.0+(i/cols).to_f64()*40.0,15.0,INK)
     }
+    written_in(mut c,s,mut hits)
 }
 
 priv fn draw(mut c:Canvas,s:State,mut hits:Vec<Hit>) {

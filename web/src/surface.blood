@@ -80,6 +80,7 @@ priv fn describe(s:State,id:u64) -> str {
         26=>"Privacy"
         27=>"Terms"
         28=>"Open image"
+        52=>"Written in Blood"
         30=>"GitHub"
         31=>"Résumé"
         32=>"LinkedIn"
@@ -93,7 +94,7 @@ priv fn describe(s:State,id:u64) -> str {
 }
 
 priv fn trigger(mut app:Browser,id:u64) {
-    if id==0 || id==28 || id==29 {return}
+    if id==0 || id==28 || id==29 || id==52 {return}
     if id==7 && app.s.reduced {app.s.reduced=false;app.s.paused=false;return}
     if id==2 && app.s.scroll<0.01 && !app.s.reduced && !app.s.paused {
         app.s.opening=true

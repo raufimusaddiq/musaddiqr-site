@@ -42,7 +42,7 @@ chmod 0755 "$stage"
 cp -R notices "$stage/notices"
 cp public/* "$stage/"
 cp ../art/{agenticform.png,avatar.webp,inbox.webp,literouter.webp,moon.webp,richmod.webp,sorot.webp} "$stage/art/"
-cp ../art/{musaddiqr-story.jpg,dela.woff2,Dela-OFL.txt,grotesk.woff2,grotesk-bold.woff2,SpaceGrotesk-OFL.txt} ../site/assets/manta-180.png "$stage/art/"
+cp ../art/{musaddiqr-story.jpg,blood.svg,dela.woff2,Dela-OFL.txt,grotesk.woff2,grotesk-bold.woff2,SpaceGrotesk-OFL.txt} ../site/assets/manta-180.png "$stage/art/"
 cp thumbs/*.webp "$stage/art/"
 cat src/lighting.wgsl src/ui.wgsl >"$stage/host/ui.wgsl"
 
