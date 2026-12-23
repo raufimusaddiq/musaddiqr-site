@@ -92,7 +92,7 @@ export async function renderer(back, fail, overlay) {
       gl.linkProgram(p);
       if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p) || 'Shader link failed');
       const u = { program: p };
-      for (const key of ['Size','Buffer','Scene','Scale','Depth','Scroll','Hand','Shadow','Mode','Water','Sun']) {
+      for (const key of ['Size','Buffer','Scene','Scale','Depth','Scroll','Hand','Shadow','Mode','Water','Sun','Travel','Rise','Beam']) {
         u[key] = gl.getUniformLocation(p, 'u' + key);
       }
       return u;
@@ -246,7 +246,7 @@ export async function renderer(back, fail, overlay) {
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, bytes, 0, need);
     }
 
-    let phase = 0, departure = 0, yaw = 0, pitch = 0, scroll = 0;
+    let phase = 0, departure = 0, yaw = 0, pitch = 0, travel = 0, scroll = 0, rise = 0, beam = 0;
     if (need >= STRIDE) {
       const view = new DataView(bytes.buffer, bytes.byteOffset, STRIDE);
       if (view.getUint32(32, true) === 9) {
@@ -254,7 +254,11 @@ export async function renderer(back, fail, overlay) {
         departure = view.getFloat32(52, true);
         yaw = view.getFloat32(64, true);
         pitch = view.getFloat32(68, true);
-        scroll = view.getFloat32(72, true);
+        travel = view.getFloat32(72, true);
+        beam = view.getUint32(40, true);
+        rise = view.getFloat32(44, true);
+        // Contact returns to the reef: the dive runs backwards.
+        scroll = rise > 0 ? 1.25 * (1 - rise) : travel;
       }
     }
     gl.viewport(0, 0, cw, ch);
@@ -266,6 +270,7 @@ export async function renderer(back, fail, overlay) {
       gl.uniform2f(u.Size, width, height);
       gl.uniform4f(u.Scene, phase, departure, yaw, pitch);
       gl.uniform1f(u.Scroll, scroll);
+      gl.uniform1f(u.Rise, rise);
     };
     if (frame.mode === 2) {
       gl.clearColor(0, 0, 0, 0);
@@ -277,9 +282,9 @@ export async function renderer(back, fail, overlay) {
       }
       // Limit the more expensive refraction and terrain pass independently
       // from text, particles, the ray and the coral's detailed silhouette.
-      const diving = scroll > .015 && scroll < 1.18;
-      const maxPixels = diving ? 190000 : 560000;
-      const ratio = departure > 0 && scroll < 1.18 && !frame.mode
+      const moving = Math.abs(travel - Math.round(travel)) > .015;
+      const maxPixels = moving ? 190000 : scroll < 1.18 ? 560000 : 420000;
+      const ratio = departure > 0 && !frame.mode
         ? Math.min(1, Math.sqrt(maxPixels / (cw * ch))) : 1;
       const w = Math.max(1, Math.round(cw * ratio)), h = Math.max(1, Math.round(ch * ratio));
       if (ratio < 1) {
@@ -295,6 +300,8 @@ export async function renderer(back, fail, overlay) {
       }
       gl.uniform2f(basin.Buffer, w, h);
       gl.uniform1f(basin.Mode, frame.mode);
+      gl.uniform1f(basin.Travel, travel);
+      gl.uniform3f(basin.Beam, (beam >> 16 & 255) / 255, (beam >> 8 & 255) / 255, (beam & 255) / 255);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (ratio < 1) {
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
@@ -332,7 +339,7 @@ export async function renderer(back, fail, overlay) {
     gl.bindVertexArray(quadVAO);
     scene(ink);
     gl.uniform1f(ink.Scale, scale);
-    gl.uniform1f(ink.Depth, scroll * .24);
+    gl.uniform1f(ink.Depth, travel * .24);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, count);
 
     labels(targets.baseInk, frame.runs, width, height, scale, 'all', true);

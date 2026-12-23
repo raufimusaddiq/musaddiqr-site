@@ -434,3 +434,30 @@ test "compact viewports have room beneath project actions and the About copy" {
         assert found
     }
 }
+
+test "each project colors the light and Contact rises back to the reef" {
+    let s=State{w:1280.0,h:720.0,opening:false,leave:1.0,scroll:2.0}
+    let hues:[u32;6]=[0xffb638,0xff7529,0xfad69c,0xccff0f,0x29ffb3,0xff3885]
+    for i in 0..6 {
+        s.scroll=2.0+i.to_f64()
+        assert reef_beam(s)==hues[i]
+        assert reef_rise(s)==0.0
+    }
+    s.scroll=0.0
+    assert reef_beam(s)==0x29c2d4
+    s.scroll=12.0
+    assert reef_beam(s)==0x29c2d4
+    assert reef_scroll(s)==12.0
+    s.scroll=13.0
+    assert reef_rise(s)==1.0
+    assert reef_scroll(s)==0.0
+    // The light survives the half-size phone surface unchanged.
+    let c=canvas()
+    c.backend=2
+    s.scroll=3.0
+    ocean(mut c,s)
+    let lamp=c.shapes[0].radii
+    assert (lamp&0xffffffff)==0xff7529
+    scale_planes(mut c)
+    assert c.shapes[0].radii==lamp
+}

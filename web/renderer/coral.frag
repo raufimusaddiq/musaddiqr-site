@@ -4,6 +4,7 @@ precision highp int;
 precision highp sampler2DShadow;
 uniform vec4 uScene;
 uniform float uScroll;
+uniform float uRise;
 uniform vec3 uHand;
 uniform sampler2D uWater;
 uniform sampler2DShadow uSun;
@@ -52,7 +53,7 @@ void main(){
   float hole=(1.-smoothstep(.035,.27,pore))*small;
   float lip=exp(-190.*(pore-.28)*(pore-.28))*small;
   N=normalize(N+vec3(.14*grit,.18*mottle+.08*(lip-hole),.028*grit));
-  float sun=.208+.031*sin(phase)+.14*sin(uScroll*.72);
+  float sun=mix(.208+.14*sin(uScroll*.72),.758,uRise)+.031*sin(phase);
   vec3 L=normalize(vec3((sun-vWorld.x)*.90,.91,.44));
   float key=max(0.,dot(N,L));
   float light=visibility(key);

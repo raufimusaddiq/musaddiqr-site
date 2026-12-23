@@ -9,21 +9,69 @@ priv fn reef_tone(r:f64,g:f64,b:f64,k:f64) -> u32 {
     ((cr*255.0+0.5).to_u32()<<16)|((cg*255.0+0.5).to_u32()<<8)|(cb*255.0+0.5).to_u32()
 }
 
+// Contact rises back to the reef. Past the last-but-one page the dive runs
+// in reverse, so every reef layer reads this depth instead of the page.
+priv fn reef_rise(s:State) -> f64 {
+    if s.sonar || s.opening {return 0.0}
+    smooth((s.scroll-last_page(s)+0.80)/0.80)
+}
+
+priv fn reef_scroll(s:State) -> f64 {
+    let rise=reef_rise(s)
+    if rise<=0.0 {s.scroll} else {1.25*(1.0-rise)}
+}
+
+// The sunlight takes one hue per project: Soundloop, Richmod, LightItUp,
+// LiteRouter, Agenticform and Sorot. Everywhere else it is reef aqua.
+priv fn reef_dye(page:f64) -> u32 {
+    if page<1.5 || page>7.5 {return 0x29c2d4}
+    match (page-1.5).to_u64() {
+        0 => 0xffb638
+        1 => 0xff7529
+        2 => 0xfad69c
+        3 => 0xccff0f
+        4 => 0x29ffb3
+        _ => 0xff3885
+    }
+}
+
+priv fn reef_beam(s:State) -> u32 {
+    if s.sonar || s.opening {return 0x29c2d4}
+    let page=std.f64.floor(s.scroll)
+    let k=smooth((s.scroll-page-0.2)/0.6)
+    let a=reef_dye(page)
+    let b=reef_dye(page+1.0)
+    let out=0u32
+    for i in 0u32..3u32 {
+        let shift=i*8u32
+        let x=((a>>shift)&0xffu32).to_f64()
+        let y=((b>>shift)&0xffu32).to_f64()
+        out=out|((x+(y-x)*k+0.5).to_u32()<<shift)
+    }
+    out
+}
 priv fn draw_basin(mut c:Canvas,s:State) {
     let w=s.w
     let h=s.h
     let u=std.f64.min(w,h)
     let t=s.phase*OCEAN_TAU
-    let deep=if s.sonar {1.0} else {smooth(s.scroll/1.21)}
+    let deep=if s.sonar {1.0} else {smooth(reef_scroll(s)/1.21)}
     // The opening relief shows through until the dive settles.
     let a=smooth(s.leave/0.94)
     // The surface light falls off continuously behind the name.
+    let beam=reef_beam(s)
+    let tint=if s.sonar {0.0} else {deep}
+    let br=((beam>>16)&0xff).to_f64()/255.0
+    let bg=((beam>>8)&0xff).to_f64()/255.0
+    let bb=(beam&0xff).to_f64()/255.0
     for i in 0..72 {
         let v=i.to_f64()/72.0
         let y=v*h
         let shaft=std.f64.exp(-88.0*(v-0.13)*(v-0.13))
         let g=(0.24+0.33*shaft+0.1*(1.0-v))*(1.0-deep)*std.f64.exp(-3.5*v)
-        let rgb=reef_tone(0.012+0.04*g,0.05+g,0.092+g*1.12,1.0)
+        // Below the reef, the light keeps the hue of the project in view.
+        let k=tint*0.34*std.f64.exp(-2.6*v)
+        let rgb=reef_tone(0.012+0.04*g+k*br,0.05+g+k*(0.14+0.86*bg)*0.9,0.092+g*1.12+k*(0.24+0.76*bb),1.0)
         fill(mut c,box(0.0,y,w,h/72.0+1.0),0.0,rgb,a)
     }
     if deep>=1.0 {return}
@@ -51,13 +99,13 @@ priv fn garden_screen(s:State,side:f64,u:f64,x:f64,y:f64,z:f64) -> Box {
     let depth=0.099+z*0.31
     let base=if side<0.0 {0.0} else {s.w}
     let flow=y*0.05*std.f64.sin(3.0*s.phase*OCEAN_TAU+5.1*y+7.0*z+side)
-    let dive=smooth(s.scroll/1.05)
+    let dive=smooth(reef_scroll(s)/1.05)
     box(base-side*u*((x+flow)*p-dive*0.3)-s.yaw*u*depth,s.h-u*(y*p+s.tilt*depth+dive*0.16),p,0.0)
 }
 
 priv fn draw_garden(mut c:Canvas,s:State) {
     let u=std.f64.min(s.h,1.15*s.w)
-    let alpha=smooth((s.leave-0.24)/0.58)*(1.0-smooth((s.scroll-0.23)/0.82))
+    let alpha=smooth((s.leave-0.24)/0.58)*(1.0-smooth((reef_scroll(s)-0.23)/0.82))
     if alpha<=0.01 {return}
     for i in 0..c.colony.len() {
         let b=c.colony[i]

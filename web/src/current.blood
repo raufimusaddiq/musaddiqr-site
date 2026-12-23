@@ -37,7 +37,7 @@ priv fn current_dye(scroll:f64,last:f64) -> u32 {
 
 priv fn current_lights(mut c:Canvas,s:State) {
     if s.opening || s.sonar || s.modal!=0 || s.scroll<0.35 {return}
-    let vis:f64=smooth((s.scroll-0.35)/0.40)
+    let vis:f64=smooth((s.scroll-0.35)/0.40)*(1.0-reef_rise(s))
     if vis<=0.001 {return}
     // Model freezes phase on pause/reduced motion; keep
     // the layer still even if state is driven externally.

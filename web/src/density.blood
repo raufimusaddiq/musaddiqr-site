@@ -35,7 +35,8 @@ priv fn density_quad(q:Quad) -> Quad {
     let o=q
     o.rect=density_rect(q.rect)
     o.clip=density_rect(q.clip)
-    o.radii=density_radii(q.radii)
+    // The scene record keeps its light in the radii, not a size.
+    if q.kind!=9 {o.radii=density_radii(q.radii)}
     if q.kind==8 {
         o.extra=density_pair(q.extra)
         o.end=density_pair(q.end)

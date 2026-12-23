@@ -7,6 +7,9 @@ uniform vec2 uBuffer;
 uniform vec4 uScene;
 uniform float uScroll;
 uniform float uMode;
+uniform float uTravel;
+uniform float uRise;
+uniform vec3 uBeam;
 uniform sampler2D uWater;
 out vec4 frag;
 
@@ -94,6 +97,59 @@ vec3 caldera(vec2 uv,float clock,float grain) {
   return col+grain*(.016+.049*min(1.,length(col)));
 }
 
+// Below the reef: the same sun, further away and coloured by the project in
+// view. Its shafts, the water around them and the ridge rims share one hue.
+vec3 deepWater(vec2 uv,float t,float grain){
+  float aspect=uSize.x/uSize.y;
+  vec2 gaze=uScene.zw;
+  float travel=uTravel;
+  vec2 ray=uv+gaze*.026;
+  float sun=mix(.30+.17*sin(.82*travel),.758,uRise)+.031*sin(t);
+  float y=ray.y+.17;
+  float focus=(ray.x-sun-.23*y)/(.255+.54*y);
+  float pool=pulse(1.05*focus);
+  float s=(ray.x-sun)/(.4+.86*y);
+  // Two broad octaves: wide, soft-edged shafts instead of hard streaks.
+  float flicker=.68*n2(vec2(4.1*s,2.46+.56*sin(2.*t)))+.32*n2(vec2(10.7*s+sin(t),5.+.65*cos(t)));
+  float shafts=(.22+.78*smoothstep(.24,.80,flicker))*pool*exp(-y*1.9);
+  vec3 water=mix(vec3(.006,.036,.099),vec3(.012,.29,.48),exp(-y*2.7));
+  // Lean the scattered light towards the beam, or gold over aqua turns green.
+  water+=mix(vec3(.018,.71,.70),uBeam*.62,.72)*(.20+.42*pool)*exp(-3.1*y);
+  water+=mix(vec3(.28,.83,.84),uBeam,.72)*shafts*.42;
+  vec3 col=water*.45+uBeam*(.13*pool+.56*shafts)*exp(-1.6*y);
+  col+=uBeam*(.14*shafts+.12*pool*exp(-2.0*y))+vec3(.002,.034,.062)*(.6+.4*pool);
+  // Three ridges, nearest first. Stop at the first one that covers the pixel.
+  // Tall screens see a narrower stretch of rock instead of a squeezed one.
+  float lens=clamp(aspect,.42,1.);
+  if(uv.y>.40){
+    for(int i=0;i<3;i++){
+      float j=2.-float(i),z=.34*j;
+      float x=uv.x+gaze.x*(.03+.10*z)+travel*(.045+.075*z);
+      float wall=smoothstep(.10,.55,abs(uv.x-.5+.06*sin(travel*.78+j*1.57)));
+      float ridge=.93+.075*j-wall*(.33-.06*z);
+      if(uv.y<ridge-.20)continue;
+      // Mostly one-dimensional noise keeps the faces steep and the tops
+      // broken, so the silhouettes read as rock instead of cloud.
+      vec2 face=vec2((x-.5)*lens+.5,uv.y);
+      float shape=fb(vec2(face.x*(5.2+.7*j),8.87*j+.98));
+      float crag=abs(n2(vec2(face.x*27.,uv.y*2.6+j*7.))-.5)+.5*abs(n2(vec2(face.x*71.,uv.y*6.+j*3.))-.5);
+      float d=uv.y+gaze.y*(.016+.09*z)-ridge+.36*(shape-.47)-.15*(crag-.19)+.018*(n2(face*vec2(210.,64.)+j)-.5);
+      if(d>0.){
+        float rock=.55*n2(vec2(face.x*58.+j*31.,uv.y*13.))+.45*n2(vec2(face.x*150.,uv.y*52.+j*9.));
+        vec3 body=mix(vec3(.010,.115,.180),vec3(.003,.020,.042),pow(z,.6))*(.62+.5*rock)*(.55+.6*pool);
+        float rim=(.05+.26*pool)*exp(-d*38.)*(.4+rock);
+        col=body+mix(vec3(.01,.17,.26),uBeam,.55)*(rim+.075*(.4+rock)*exp(-d*3.2)*(.35+.65*pool));
+        break;
+      }
+    }
+  }
+  // Keep a calm band behind the copy; the surface and the floor stay lit.
+  float calm=smoothstep(.08,.34,uv.y)*(1.-smoothstep(.62,.96,uv.y));
+  col*=1.-.42*calm;
+  // Roll the brightest water off gently; no hard hot spot at the surface.
+  col=col/(1.+.55*col);
+  return col+grain*(.012+.022*min(1.,length(col)));
+}
 // Diverging light rays pass through the evolving height field. The normal
 // tilts the reflected ray; the Laplacian concentrates light on wave crests.
 vec3 ocean(vec2 uv,float t,float grain){
@@ -102,14 +158,13 @@ vec3 ocean(vec2 uv,float t,float grain){
   float depth=smoothstep(.05,1.22,travel);
   float cover=max(depth,min(uMode,1.));
   vec2 gaze=uScene.zw;
-  // Beyond the reef use the same distant light pool without calculating
-  // near-surface optics or the individual volcanic ridges.
+  // Beyond the reef, skip the near-surface optics and use the deep water.
   float deep=smoothstep(.45,1.18,travel);
   float dist=uv.x-.29-.21*sin(travel*.74)+gaze.x*.045;
   float glow=pulse(dist*2.53)*exp(-uv.y*2.4);
   vec3 abyss=vec3(.006,.033,.067)+vec3(.008,.088,.117)*glow+grain*.009;
   if(uMode>.5)return abyss*.68+vec3(.002,.014,.022);
-  if(deep>=1.)return abyss;
+  if(deep>=1.)return deepWater(uv,t,grain);
   vec2 delta=vec2(1./128.,1./32.);
   vec2 st=vec2(uv.x,uv.y/.24);
   float mid=.5,caustic=0.;
@@ -126,7 +181,7 @@ vec3 ocean(vec2 uv,float t,float grain){
     caustic=clamp(4.*mid-l-r-a-b,-.38,.38)*falloff;
   }
   vec2 ray=uv+gaze*.026+tilt*.081;
-  float sun=.208+.031*sin(t)+.14*sin(travel*.72);
+  float sun=mix(.208+.14*sin(travel*.72),.758,uRise)+.031*sin(t);
   float y=ray.y+.39*depth;
   float focus=(ray.x-sun-.23*y)/(.255+.54*y);
   float pool=pulse(1.05*focus);
@@ -180,9 +235,11 @@ vec3 ocean(vec2 uv,float t,float grain){
   col*=1.-.76*shade*(1.-smoothstep(.02,.62,travel));
   float type=smoothstep(.057,.255,uv.y)*(1.-smoothstep(.63,.95,uv.y))*(1.-smoothstep(.14,.46,abs(uv.x-.5)));
   float nav=1.-smoothstep(.05,.19,uv.y);
-  col*=(1.-.70*type*(1.-depth))*(1.-.78*nav*(1.-depth))*(1.-.3*smoothstep(.8,1.,uv.y));
+  col*=(1.-.70*type*(1.-depth))*(1.-.78*nav*(1.-depth)*(1.-.8*uRise))*(1.-.3*smoothstep(.8,1.,uv.y));
+  // Contact sits closer to the sun. Hold the glare behind the address.
+  col=mix(col,col*.94/(1.+.34*dot(col,vec3(.3,.5,.2))),uRise);
   col=mix(col,col*.47+vec3(.005,.03,.049),depth);
-  return mix(col+grain*(.009+.014*min(1.,length(col))),abyss,deep);
+  return mix(col+grain*(.009+.014*min(1.,length(col))),deep>0.?deepWater(uv,t,grain):abyss,deep);
 }
 
 void main(){

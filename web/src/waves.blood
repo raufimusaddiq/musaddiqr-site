@@ -88,7 +88,7 @@ priv fn water_substep(mut w: Water, s: State) {
 }
 
 priv fn water_step(mut w: Water, s: State, dt: f64) {
-    if s.reduced || s.paused || s.opening || s.sonar || s.scroll > 0.5 {
+    if s.reduced || s.paused || s.opening || s.sonar || reef_scroll(s) > 0.5 {
         w.acc = 0.0
         return
     }

@@ -405,11 +405,11 @@ pub fn step_surface(handle:u64,now:u64,kind:u32,mods:u32,a:i32,b:i32,mut header:
     if entering && !app.s.opening {app.reveal=0.0}
     else {app.reveal=clamp01(app.reveal+dt/1.73)}
     if app.s.reduced || app.s.paused || app.s.sonar || app.s.target>0.0 || app.s.modal>0 {app.reveal=1.0}
-    if app.c.backend==2 && app.s.modal==0 && !app.s.opening && !app.s.sonar && app.s.scroll<0.5 {
+    if app.c.backend==2 && app.s.modal==0 && !app.s.opening && !app.s.sonar && reef_scroll(app.s)<0.5 {
         water_step(mut app.c.water,app.s,dt)
         header[26]=4096
     }
-    if app.c.backend==2 && app.s.modal==0 && !app.s.opening && !app.s.sonar && app.s.scroll<1.15 {
+    if app.c.backend==2 && app.s.modal==0 && !app.s.opening && !app.s.sonar && reef_scroll(app.s)<1.15 {
         header[27]=app.c.colony.len().to_u32()
     }
     header[28]=(app.s.mx+0.5).to_f32().to_bits()
