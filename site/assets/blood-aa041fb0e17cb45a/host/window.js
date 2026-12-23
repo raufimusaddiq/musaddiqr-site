@@ -289,7 +289,8 @@ export async function openWindow(bytes, width, height, reduced, renderer) {
         let caldera = null
         if (mode === 3 && renderer !== 'WebGL2' && nq) {
           const q = new DataView(e.memory.buffer, planes.quads.ptr, STRIDE.quad)
-          const w = q.getFloat32(0, true), h = q.getFloat32(4, true)
+          // The scene record starts with x, y, width, height in CSS units.
+          const w = q.getFloat32(8, true), h = q.getFloat32(12, true)
           const scale = Math.min(devicePixelRatio || 1, Math.sqrt(960000 / (w * h)), 4096 / Math.max(w, h))
           const width = Math.max(2, Math.round(w * scale)), height = Math.max(2, Math.round(h * scale))
           if (width !== terrainW || height !== terrainH) {
