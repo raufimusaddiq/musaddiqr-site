@@ -1,0 +1,126 @@
+namespace reef
+
+// Software version of the Caldera height field in basin.frag. Keep the
+// two coordinate systems distinct: volcanic detail uses equal world units,
+// while the central depression follows the viewport.
+priv fn ridge_level(x:f64,y:f64,aspect:f64) -> f64 {
+    let t=0.065*OCEAN_TAU
+    let a=0.23*std.f64.sin(t)
+    let bx=x*std.f64.max(1.0,aspect)*0.82
+    let by=y*std.f64.max(1.0,1.0/aspect)*0.82
+    let qx=bx*std.f64.cos(a)-by*std.f64.sin(a)
+    let qy=by*std.f64.cos(a)+bx*std.f64.sin(a)
+    for i in 1..5 {
+        let f=i.to_f64()
+        let dx=std.f64.sin(3.1*qy*f+t+f)*0.19/f
+        qy+=std.f64.cos(3.6*qx*f-t+f*0.7)*0.19/f
+        qx+=dx
+    }
+    let alt=std.f64.sqrt(qx*qx+qy*qy)+0.08*std.f64.cos(5.0*qx-3.0*qy+t)+0.035*std.f64.sin(8.0*qy+2.0*t)
+    let b=0.22*std.f64.sin(t)
+    let u=x*std.f64.cos(b)-y*std.f64.sin(b)
+    let v=y*std.f64.cos(b)+x*std.f64.sin(b)
+    let basin=std.f64.sqrt(0.9216*u*u+1.0609*v*v)+0.085*std.f64.sin(3.8*u+1.2*v+t)-0.15*u*v
+    let h=0.27*alt+0.73*basin+0.028*std.f64.sin(5.0*alt+t)+0.022*std.f64.sin(8.8*v+4.0*u-2.0*t)
+    8.0*h+std.f64.sin(t)+0.18*std.f64.sin(11.7*h+t)
+}
+
+@inline(always)
+priv fn ridge_channel(center:f64,rock:f64,jade:f64,gold:f64,white:f64,body:f64,vein:f64,side:f64,face:f64,rim:f64,glint:f64,m:f64,grain:f64) -> u32 {
+    let pigment=rock+(jade-rock)*body
+    let edge=jade+(gold-jade)*clamp01(vein*1.31)
+    let light=side*edge+face*pigment+(edge*0.68+white*0.32)*rim+gold*glint
+    tone(center+(light-center)*m+grain)
+}
+
+// Sample the slow domain warp on a grid, then resolve the bevels at
+// display resolution. This only runs on entry or a viewport size change.
+priv fn caldera_raster(mut dst:[u32],w:u64,h:u64,rgba:bool) -> bool {
+    if w<2 || h<2 || w>4096 || h>4096 || w*h>dst.len() {return false}
+    let t=0.065*OCEAN_TAU
+    let aspect=w.to_f64()/h.to_f64()
+    let mobile=1.0-smooth((aspect-0.65)/0.55)
+    let mx=1.10-0.41*mobile
+    let my=1.0+0.28*mobile
+    let dx=192.0/w.to_f64()
+    let dy=160.0/h.to_f64()
+    let grid=Vec.with_capacity<f64>(193*161)
+    for j in 0..161 {
+        for i in 0..193 {
+            grid.push(ridge_level(i.to_f64()/96.0-1.0,1.0-j.to_f64()/80.0,aspect))
+        }
+    }
+    let levels=grid.view_of()
+    let sun=0.28*std.f64.min(aspect,1.95)
+    let len=std.f64.sqrt(sun*sun+0.886*0.886)
+    let ink=Vec.with_capacity<f64>(64)
+    for i in 0..32 {
+        let k=i.to_f64()
+        let d=(k-std.f64.sin(t))/8.0
+        let z=(d-0.93+0.037*std.f64.cos(t))*11.0
+        ink.push(std.f64.exp(-z*z))
+        ink.push(std.f64.max(0.06,std.f64.min(0.83,0.08+0.13*std.f64.sin(0.73*k-t)+0.76*(d-0.51))))
+    }
+    for y in 0..h {
+        let gy=(y.to_f64()+0.5)*dy
+        let iy=gy.to_u64()
+        let fy=gy-iy.to_f64()
+        let py=1.0-gy/80.0
+        for x in 0..w {
+            let gx=(x.to_f64()+0.5)*dx
+            let ix=gx.to_u64()
+            let fx=gx-ix.to_f64()
+            let px=gx/96.0-1.0
+            let j=iy*193+ix
+            let a=levels[j]
+            let b=levels[j+1]
+            let c=levels[j+193]
+            let d=levels[j+194]
+            let top=a+(b-a)*fx
+            let low=c+(d-c)*fx
+            let z=std.f64.max(0.0,top+(low-top)*fy)
+            let sx=((b-a)*(1.0-fy)+(d-c)*fy)*dx
+            let sy=(low-top)*dy
+            let slope=std.f64.sqrt(sx*sx+sy*sy)
+            let key=0.5+0.5*(sx*sun+sy*0.886)/std.f64.max(0.000001,len*slope)
+            let aa=std.f64.min(0.08,std.f64.max(0.003,0.6*slope))
+            let s=z-std.f64.floor(z)
+            let i=std.num.min(31u64,z.to_u64())*2
+            let vein=ink[i]
+            let body=ink[i+1]
+            let width=0.061+0.075*key
+            let face=smooth((s-width+aa)/(2.0*aa))
+            let halo=key*key*key
+            let gap=std.f64.abs(s-width)
+            let bevel=1.0-smooth(gap/(0.018+aa))
+            let wall=(1.0-face)*(0.035+0.72*halo)*(0.55+0.35*s/width)
+            let land=face*(0.58+0.40*key)*(1.0-0.86*std.f64.exp(-(1.0-s)*4.4))
+            let rim=bevel*(0.16+0.43*halo)
+            let glint=vein*(bevel*(0.64+0.29*key)+0.27*std.f64.exp(-11.0*gap))
+            let dist=std.f64.sqrt(px*px*mx*mx+py*py*my*my)
+            let m=(0.09+0.91*smooth((dist-0.39)/0.52))*smooth((z-3.04)/4.48)*0.98
+            let grain=(ocean_frac(52.982*ocean_frac(0.06711056*x.to_f64()+0.00583715*y.to_f64()))-0.5)*(0.012+0.033*m)
+            let k=0.4+0.3*py
+            let red=ridge_channel(0.009+0.03*k,0.027,0.112,1.0,0.82,body,vein,wall,land,rim,glint,m,grain)
+            let green=ridge_channel(0.047+0.1*k,0.144,0.69,0.738,1.0,body,vein,wall,land,rim,glint,m,grain)
+            let blue=ridge_channel(0.077+0.116*k,0.195,0.665,0.356,0.95,body,vein,wall,land,rim,glint,m,grain)
+            let rgb=if rgba {red|(green<<8)|(blue<<16)} else {blue|(green<<8)|(red<<16)}
+            dst[y*w+x]=0xff000000|rgb
+        }
+    }
+    true
+}
+
+test "the Caldera has a dark center and a bright irregular shelf" {
+    let px=Vec.filled<u32>(200*128,0)
+    let buf=px.slice_mut(0,px.len())
+    assert !caldera_raster(mut buf,200,129,false)
+    assert caldera_raster(mut buf,200,128,false)
+    assert (buf[64*200+100]&0xffffff)<0x103040
+    let count=0u64
+    for i in 0..buf.len() {
+        if ((buf[i]>>16)&255)>145 {count+=1}
+    }
+    assert count>64
+    assert buf[4200]!=buf[4300]
+}

@@ -67,7 +67,7 @@ def main():
                     and title['sig_width'] > 0 and title['sig_height'] > 0), f'signature hidden: {title}'
             page.wait_for_selector('#access [aria-label="Explore Soundloop"]')
             assert page.locator('#link34').get_attribute('href') == 'https://github.com/raufimusaddiq/soundloop'
-            assert page.locator('#work h3').first.inner_text() == 'Soundloop'
+            assert page.locator('article.read #work h3').first.text_content().strip() == 'Soundloop'
             tap_selector(page, '#signature h1 span:nth-of-type(8)', 'title second line')
             page.wait_for_selector('#access [aria-label="Soundloop"]')
             page.wait_for_selector(':is(#access,#access-overlay) [aria-label="Richmod"]')

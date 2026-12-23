@@ -42,46 +42,56 @@ float waves(vec2 p,float t) {
   return .30*h+.34*pulse((h-.54)*8.)+.56*pulse((h-.54)*28.);
 }
 
-// Contour levels cut through a slowly evolving volcanic height field.
-// Light follows the contour normal. The thin vein is filtered in screen space.
-vec3 caldera(vec2 uv,float time,float grain){
-  vec2 p=vec2(uv.x-.5,.5-uv.y)*2.;
-  float portrait=1.-smoothstep(.65,1.18,uSize.x/uSize.y);
-  vec2 q=p*vec2(1.0+.08*portrait,.97);
-  q-=vec2(uScene.z,-uScene.w)*.126;
-  q/=1.+.48*smoothstep(.0,.85,uScene.y);
-  float a=sin(time)*.19;
-  q=mat2(cos(a),sin(a),-sin(a),cos(a))*q;
-  vec2 c=q;
-  for(int i=1;i<5;i++){
+// Caldera: the original two height fields, evaluated in their respective
+// coordinate systems. The outer ridges stay distinct on tall screens.
+mat2 turn(float a) {
+  return mat2(cos(a),sin(a),-sin(a),cos(a));
+}
+vec3 caldera(vec2 uv,float clock,float grain) {
+  float aspect=uSize.x/uSize.y;
+  vec2 metric=max(vec2(1.),vec2(aspect,1./aspect));
+  vec2 screen=(uv-.5)*vec2(2.,-2.);
+  screen+=vec2(.078,-.072)*uScene.zw;
+  screen/=1.024+.012*sin(clock)+.61*smoothstep(0.,1.,uScene.y);
+  // The original scene was rendered at phase .065. Let the light and
+  // current breathe around that pose.
+  float t=.065*tau+.032*sin(clock-.065*tau);
+  vec2 q=turn(.23*sin(t))*(screen*metric)*.82;
+  for(int i=1;i<5;++i) {
     float f=float(i);
-    c+=vec2(sin(c.y*f*3.1+time+f),cos(c.x*f*3.6-time+f*.7))*.182/f;
+    q+=vec2(sin(3.1*q.y*f+t+f),cos(3.6*q.x*f-t+f*.7))*.19/f;
   }
-  float mass=length(q)+.085*sin(3.8*q.x+1.2*q.y+time)-.15*q.x*q.y;
-  float detail=length(c)+.08*cos(c.x*5.-3.*c.y+time)+.035*sin(8.*c.y+time*2.);
-  float h=mix(mass,detail,.245)+.018*sin(8.8*q.y+4.*q.x-2.*time);
-  float z=h*8.3+.15*sin(11.*h+time)+sin(time);
-  vec2 slope=vec2(dFdx(z),dFdy(z));
-  float aa=clamp(length(slope)*.58,.004,.11);
-  float key=.5+.5*dot(normalize(slope+.00001),normalize(vec2(.53,.84)));
-  float f=fract(z);
-  float n=(floor(z)-sin(time))/8.3;
-  float vein=pulse((n-.92+.039*cos(time))*11.);
-  float thickness=.055+.074*key;
-  float bevel=1.-smoothstep(.006,.018+aa,abs(f-thickness));
-  vec3 jade=vec3(.106,.66,.636);
-  vec3 gold=vec3(1.,.756,.41);
-  vec3 edge=mix(jade,gold,sat(vein*1.32));
-  vec3 stone=mix(vec3(.017,.106,.142),jade,clamp(.10+.13*sin(.73*floor(z)-time)+.74*(n-.51),.06,.82));
-  vec3 side=mix(vec3(.004,.028,.042),edge,.025+.72*key*key*key)*(.56+.34*f/thickness);
-  vec3 face=stone*(.56+.40*key+.14*grain)*(1.-.9*exp(-max(0.,1.-f)*4.4));
-  vec3 lit=mix(side,face,smoothstep(thickness-aa,thickness+aa,f));
-  lit+=mix(edge,vec3(.8,1.,.95),.29)*bevel*(.13+.37*key);
-  lit+=gold*vein*(bevel*(.64+.29*key)+.24*exp(-abs(f-thickness)*11.));
-  vec3 heart=vec3(.012,.048,.073)+vec3(.013,.056,.065)*(.62+.34*q.y);
-  float exposure=smoothstep(.50,.88,h)*smoothstep(.44,.82,length(p*vec2(.93,1.12)));
-  exposure*=1.-.73*(1.-smoothstep(.06,.30,abs(p.x)))*(1.-smoothstep(.045,.17,abs(abs(p.y)-.85)));
-  return mix(heart,lit,exposure)+grain*.013;
+  float alt=length(q)+.08*cos(5.*q.x-3.*q.y+t)+.035*sin(8.*q.y+2.*t);
+  vec2 p=turn(.22*sin(t))*screen;
+  float basin=length(p*vec2(.96,1.03))+.085*sin(3.8*p.x+1.2*p.y+t)-.15*p.x*p.y;
+  float h=mix(alt,basin,.73)+.028*sin(5.*alt+t)+.022*sin(8.8*p.y+4.*p.x-2.*t);
+  float z=8.*h+sin(t)+.18*sin(11.7*h+t);
+  vec2 g=vec2(dFdx(z),-dFdy(z));
+  float aa=clamp(.6*length(g),.003,.08);
+  float key=.5+.5*dot(normalize(g+.0001),normalize(vec2(.28*min(aspect,1.95),.886)));
+  float n=floor(z), s=fract(z), halo=key*key*key;
+  float depth=(n-sin(t))*.125;
+  float vein=pulse((depth-.93+.037*cos(t))*11.);
+  vec3 stone=mix(vec3(.027,.144,.195),vec3(.112,.69,.665),
+    clamp(.08+.13*sin(.73*n-t)+.76*(depth-.51),.06,.83));
+  vec3 gold=vec3(1.,.738,.356);
+  vec3 edge=mix(vec3(.112,.69,.665),gold,sat(vein*1.31));
+  float width=.061+.075*key;
+  float bevel=1.-smoothstep(0.,.018+aa,abs(s-width));
+  vec3 cliff=mix(vec3(.004,.038,.047),edge,.035+.72*halo);
+  float textureGrain=hash(floor(gl_FragCoord.xy*.54))-.5;
+  vec3 land=stone*(.58+.4*key+textureGrain*.105)*(1.-.86*exp(-(1.-s)*4.4));
+  vec3 lit=mix(cliff*(.55+.35*s/width),land,smoothstep(width-aa,width+aa,s));
+  lit+=mix(edge,vec3(.82,1.,.95),.32)*bevel*(.16+.43*halo);
+  lit+=gold*vein*(bevel*(.64+.29*key)+exp(-abs(s-width)*11.)*.27);
+  float portrait=1.-smoothstep(.65,1.2,aspect);
+  vec2 threshold=mix(vec2(1.1,1.),vec2(.69,1.28),portrait);
+  float windowLight=mix(.09,1.,smoothstep(.39,.91,length(screen*threshold)));
+  float prompt=1.-.74*(1.-smoothstep(.06,.27,abs(screen.x)))*(1.-smoothstep(.045,.168,abs(screen.y+.85)));
+  float valley=smoothstep(.33,.89,h);
+  vec3 center=vec3(.009,.047,.077)+vec3(.03,.1,.116)*(.4+.3*screen.y);
+  vec3 col=mix(center,lit,windowLight*valley*.98*prompt)+textureGrain*.009;
+  return col+grain*(.016+.049*min(1.,length(col)));
 }
 
 // Diverging light rays pass through the evolving height field. The normal

@@ -14,24 +14,6 @@ priv fn draw_basin(mut c:Canvas,s:State) {
     let h=s.h
     let u=std.f64.min(w,h)
     let t=s.phase*OCEAN_TAU
-    if s.opening {
-        fill(mut c,box(0.0,0.0,w,h),0.0,0x14737a,1.0)
-        for i in 0..13 {
-            let k=i.to_f64()
-            let f=k/12.0
-            let dw=w*(1.42-0.91*f+0.035*std.f64.sin(k+t))
-            let dh=h*(1.38-0.92*f+0.024*std.f64.cos(k-t))
-            let x=(w-dw)*0.5+u*(0.065*s.yaw*f+0.036*std.f64.sin(t+k*0.67))
-            let y=(h-dh)*0.5+u*(0.083*s.tilt*f+0.025*std.f64.cos(t+k))
-            let radius=std.f64.min(dw,dh)*(0.41+0.08*std.f64.sin(t+k*1.1))
-            let rim=if i==5 || i==6 {0xffd89c} else {0x80ebce}
-            let face=reef_tone(0.051,0.54,0.56,0.91-0.86*f)
-            fill(mut c,box(x,y,dw,dh),radius,rim,if i==5 || i==6 {0.76} else {0.23})
-            fill(mut c,box(x+1.4,y+1.6,dw-2.8,dh-3.2),radius,0x011424,1.0)
-            fill(mut c,box(x+4.0,y+6.0,dw-6.0,dh-8.0),radius,face,0.68)
-        }
-        return
-    }
     let deep=if s.sonar {1.0} else {smooth(s.scroll/1.21)}
     // The surface light falls off continuously behind the name.
     for i in 0..72 {

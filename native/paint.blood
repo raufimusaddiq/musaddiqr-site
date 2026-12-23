@@ -48,12 +48,13 @@ priv struct Canvas {
     stack: Vec<Transform>
     buf: Vec<u32>
     colony: Vec<Branch>
+    basin: Level
     images: Vec<Bitmap>
     fonts: Vec<Font>
 }
 
 priv fn canvas(w:u64,h:u64) -> Canvas {
-    Canvas { w,h,colony:colony(),tx:Transform { clip:box(0.0,0.0,w.to_f64(),h.to_f64()) },stack:Vec.with_capacity<Transform>(12),buf:Vec.filled<u32>(w*h,0),images:[],fonts:[] }
+    Canvas { w,h,basin:Level{w:0,h:0,px:[]},colony:colony(),tx:Transform { clip:box(0.0,0.0,w.to_f64(),h.to_f64()) },stack:Vec.with_capacity<Transform>(12),buf:Vec.filled<u32>(w*h,0),images:[],fonts:[] }
 }
 
 priv fn resize(mut c:Canvas,w:u64,h:u64) {
@@ -298,4 +299,22 @@ priv fn gal_shot(mut c:Canvas, id: u64, b: Box, alpha: f64, radius: f64) {
 
 priv fn loop_mesh(mut c:Canvas,b:Box,cx:f64,cy:f64,r:f64,t:f64,yaw:f64,pitch:f64,alpha:f64) {
     loop_wire(mut c,cx,cy,r,t,yaw,pitch,alpha)
+}
+
+// Generate the relief once per viewport. The camera and the animated
+// manta move independently over this procedurally shaded terrain.
+priv fn caldera_view(mut c:Canvas,s:State) {
+    let w=c.w
+    let h=c.h
+    if c.basin.w!=w || c.basin.h!=h {
+        let pixels=Vec.filled<u32>(w*h,0)
+        let out=pixels.slice_mut(0,w*h)
+        if !caldera_raster(mut out,w,h,false) {return}
+        c.basin=Level{w,h,px:move pixels}
+    }
+    let k=std.f64.max(1.024+0.012*std.f64.sin(s.phase*OCEAN_TAU),1.001+0.078*std.f64.max(std.f64.abs(s.yaw),std.f64.abs(s.tilt)))
+    let x=(0.5-k*0.5-0.039*s.yaw)*s.w
+    let y=(0.5-k*0.5-0.036*s.tilt)*s.h
+    let dst=c.buf.slice_mut(0,w*h)
+    blit(mut dst,w,c.basin,c.tx,box(x,y,s.w*k,s.h*k),1.0)
 }

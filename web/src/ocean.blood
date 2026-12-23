@@ -59,9 +59,9 @@ priv fn ocean(mut c:Canvas,s:State) {
     let ink=color(c,0x001728,cover)
     // Instance zero also carries the scene state consumed by every mesh cell.
     c.shapes.push(Quad{kind:9,rect:rect(box(0.0,0.0,s.w,s.h)),extra:pair(s.phase,s.leave),fill:ink,end:pair(s.yaw,s.tilt),shadow:pair(s.scroll,cover)})
-    if c.backend!=2 {
+    if c.backend!=2 && !s.opening {
         draw_basin(mut c,s)
-        if !s.sonar && !s.opening && s.scroll<1.05 {draw_garden(mut c,s)}
+        if !s.sonar && s.scroll<1.05 {draw_garden(mut c,s)}
     }
     if s.leave<0.76 {
         if c.backend!=0 {

@@ -85,14 +85,15 @@
 +export async function openWindow(bytes, width, height, reduced, renderer) {
 @@ -119 +119 @@
 -  let headerPtr
-+  let headerPtr, colony = null
++  let headerPtr, colony = null, terrainW = 0, terrainH = 0
 @@ -120,0 +121,2 @@
 +    const backend = renderer === 'WebGL2' ? 2 : renderer === 'WebGPU' ? 1 : 0
 +    if (!guard(() => e.select_renderer(handle, backend))) throw Error('Unsupported reef renderer')
-@@ -140,0 +143,2 @@
+@@ -140,0 +143,3 @@
++    caldera: makePlane(4, null),
 +    water: makePlane(1, e.read_surface_water),
 +    colony: makePlane(64, e.read_surface_colony),
-@@ -258,0 +263,12 @@
+@@ -258,0 +264,12 @@
 +        // Reef extension: four system words for input, two for the simulated
 +        // surface and the single static branch buffer. Read before memory grows.
 +        const fieldSize = hv.getUint32(104, true), branchCount = hv.getUint32(108, true)
@@ -105,8 +106,24 @@
 +          colony = viewBytes(planes.colony, count).slice()
 +        }
 +        const waterBytes = pull(planes.water, fieldSize)
-@@ -288 +304,3 @@
+@@ -271,0 +289,15 @@
++        let caldera = null
++        if (mode === 3 && renderer !== 'WebGL2' && nq) {
++          const q = new DataView(e.memory.buffer, planes.quads.ptr, STRIDE.quad)
++          const w = q.getFloat32(0, true), h = q.getFloat32(4, true)
++          const scale = Math.min(devicePixelRatio || 1, Math.sqrt(960000 / (w * h)), 4096 / Math.max(w, h))
++          const width = Math.max(2, Math.round(w * scale)), height = Math.max(2, Math.round(h * scale))
++          if (width !== terrainW || height !== terrainH) {
++            const p = planes.caldera
++            ensurePlane(p, width * height)
++            if (e.read_surface_caldera(width, height, p.ptr, p.cap) !== width * height) throw Error('Invalid Caldera dimensions')
++            terrainW = width
++            terrainH = height
++            caldera = { width, height, pixels: viewBytes(p, width * height) }
++          }
++        }
+@@ -288 +320,3 @@
 -          abi,
-+          abi, handX, handY, strength, mode,
++          abi, handX, handY, strength, mode, caldera,
 +          water: viewBytes(planes.water, waterBytes),
 +          colony: branchCount ? colony : null,

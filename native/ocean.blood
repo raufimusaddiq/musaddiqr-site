@@ -8,7 +8,7 @@ priv fn twig(mut c:Canvas,x:f64,y:f64,xx:f64,yy:f64,weight:f64,rgb:u32,alpha:f64
 }
 
 priv fn ocean(mut c:Canvas,s:State) {
-    draw_basin(mut c,s)
+    if s.opening {caldera_view(mut c,s)} else {draw_basin(mut c,s)}
     let departure=if s.opening {0.0} else {s.leave}
     if !s.opening && !s.sonar && s.scroll<1.05 {draw_garden(mut c,s)}
     if !s.opening {

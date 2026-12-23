@@ -189,7 +189,33 @@ export async function renderer(back, fail, overlay) {
   } catch (error) {
     console.warn("WebGL2 unavailable, trying WebGPU:",error.message);
     destroy();
-    return await fallback(back, fail, overlay);
+    // Both fallback canvases are transparent. Put Blood's software relief
+    // under the ray; refresh its pixels only when the viewport changes.
+    const [kind, paint, dispose] = await fallback(back, fail, overlay);
+    const terrain = document.createElement('canvas');
+    terrain.setAttribute('aria-hidden', 'true');
+    const surface = document.getElementById('surface');
+    surface.prepend(terrain);
+    const ctx = terrain.getContext('2d');
+    function drawFallback(frame, w, h, scale, targets) {
+      terrain.hidden = frame.mode !== 3;
+      if (!terrain.hidden && frame.quads.byteLength >= STRIDE) {
+        if (frame.caldera) {
+          const { pixels, width, height } = frame.caldera;
+          terrain.width = width;
+          terrain.height = height;
+          const data = new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.byteLength);
+          ctx.putImageData(new ImageData(data, width, height), 0, 0);
+        }
+        const q = new DataView(frame.quads.buffer, frame.quads.byteOffset, STRIDE);
+        const phase = q.getFloat32(48, true);
+        const x = q.getFloat32(64, true), y = q.getFloat32(68, true);
+        const zoom = Math.max(1.024 + .012 * Math.sin(phase * Math.PI * 2), 1.001 + .078 * Math.max(Math.abs(x), Math.abs(y)));
+        terrain.style.transform = `translate(${-3.9*x}%,${-3.6*y}%) scale(${zoom})`;
+      }
+      return paint(frame, w, h, scale, targets);
+    }
+    return [kind, drawFallback, () => { terrain.remove(); dispose(); }];
   }
 
   const draw = (frame, width, height, scale, targets) => {

@@ -24,7 +24,7 @@ cp lettering/*.blood ../native/outline.blood .letters/
   ./sample
 )
 cp src/*.blood .build/
-for f in colony soundloop reef_fallback swimming geometry wing ledger model models agents layout gallery sonar; do cp "../native/$f.blood" .build/; done
+for f in caldera colony soundloop reef_fallback swimming geometry wing ledger model models agents layout gallery sonar; do cp "../native/$f.blood" .build/; done
 (
   cd .build
   if [ "${1:-}" = test ]; then
