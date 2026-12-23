@@ -66,9 +66,40 @@ priv struct Canvas {
     sonar:bool = false
 }
 
+priv fn mark_symbol(c:u8) -> u64 {
+    if c>='A' && c<='Z' {return (c-'A').to_u64()}
+    if c>='a' && c<='z' {return (c-'a').to_u64()+26}
+    if c>='0' && c<='9' {return (c-'0').to_u64()+52}
+    if c=='-' {62} else {63}
+}
+
+priv fn decode_marks(mut glyphs:Vec<u64>) {
+    let at:u64=0
+    let ink=false
+    let i:u64=0
+    while i<MARKS.len() {
+        let v=mark_symbol(MARKS.byte(i))
+        i+=1
+        let run:u64=0
+        if v<63 {
+            run=v+1
+        } else {
+            let lo=mark_symbol(MARKS.byte(i))
+            let hi=mark_symbol(MARKS.byte(i+1))
+            i+=2
+            run=64+lo+hi*64
+        }
+        if ink {
+            for k in 0..run {glyphs.push(at+k)}
+        }
+        at+=run
+        ink=!ink
+    }
+}
+
 priv fn canvas() -> Canvas {
     let glyphs=Vec.with_capacity<u64>(4096)
-    for i in 0..MARKS.len() {if MARKS.byte(i)==49 {glyphs.push(i)}}
+    decode_marks(mut glyphs)
     let colors=Vec.with_capacity<f64>(256)
     for i in 0..256 {
         let f=i.to_f64()/255.0
@@ -159,7 +190,7 @@ priv fn control(mut c:Canvas,id:u64,name:str,b:Box,disabled:bool) {
     for item in c.controls {if item.id==id {return}}
     let offset=c.names.len()
     c.names.push_str(name)
-    c.controls.push(Control{id,area:rect(b),start:offset.to_u32(),count:name.len().to_u32(),flags:if disabled {8} else {0}})
+    c.controls.push(Control{id,area:rect(b),start:offset.to_u32(),count:name.len().to_u32(),flags:(if disabled || (id>=28 && id<=39) {8u8} else {0u8}) | (if c.modal {128u8} else {0u8})})
 }
 
 priv fn image_w(c:Canvas,id:u64) -> f64 {

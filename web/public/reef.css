@@ -18,7 +18,7 @@
 * { box-sizing: border-box }
 body { margin: 0; overflow: hidden; background: #031925; color: #edfff8; font: 16px system-ui,sans-serif }
 #surface {
-  width: 100%; height: 100dvh; overflow: hidden; isolation: isolate;
+  width: 100%; height: 100vh; height: 100dvh; overflow: hidden; isolation: isolate;
   touch-action: none; user-select: none; -webkit-user-select: none;
   outline: none; background: linear-gradient(#01080fc7,#000912ae),var(--sea) center / cover;
 }
@@ -30,17 +30,21 @@ body { margin: 0; overflow: hidden; background: #031925; color: #edfff8; font: 1
   z-index: -2; opacity: 0;
   background: var(--shelf) center / 100% 100% no-repeat;
 }
-#surface:has(#access button):not(:has([aria-label="Dive into the reef"]))::before { opacity: 0; transform: scale(1.5) }
+#surface:has(:is(#access,#access-overlay) button):not(:has([aria-label="Dive into the reef"]))::before { opacity: 0; transform: scale(1.5) }
 #surface:has([aria-label="Sonar"],[aria-label="Skip to portfolio"])::after { opacity: 1 }
 @media(prefers-reduced-motion:reduce) {
   #surface::before,#surface::after { transition: none }
 }
-#access button { cursor: pointer }
-#access button:focus-visible { outline: 2px solid #80efd0; outline-offset: 2px }
+:is(#access,#access-overlay) button { cursor: pointer }
+:is(#access,#access-overlay) button:focus-visible { outline: 2px solid #80efd0; outline-offset: 2px }
+:root { --signature-size: min(9vw,15dvh) }
+@media (max-width:759px),(max-aspect-ratio:19/20) {
+  :root { --signature-size: min(13.6vw,15dvh) }
+}
 /* The name follows the exact box projected by Blood. It stays selectable
    via the host's keyboard control, and its letters lift under the pointer. */
 #signature { display: none }
-#access button[data-id="0000000000000200"] { anchor-name: --name; container-type: size }
+:is(#access,#access-overlay) button[data-id="0000000000000200"] { anchor-name: --name; container-type: size }
 @supports (anchor-name: --name) {
   #surface:has([data-id="0000000000000200"]) #signature {
     display: block; position: absolute; position-anchor: --name; container-type: size;
@@ -48,15 +52,15 @@ body { margin: 0; overflow: hidden; background: #031925; color: #edfff8; font: 1
     pointer-events: none;
   }
   #signature h1 {
-    font: 400 48.54cqh/1.03 Dela,system-ui; white-space: nowrap;
+    font: 400 max(var(--signature-size),48.54cqh)/1.03 Dela,system-ui; white-space: nowrap;
     text-align: center; color: #edfff8; margin: 0; font-kerning: none;
   }
   #signature span { display: inline-block; pointer-events: auto; cursor: pointer }
 }
 @supports not (anchor-name: --name) {
-  #access button[data-id="0000000000000200"]::before {
+  :is(#access,#access-overlay) button[data-id="0000000000000200"]::before {
     content: "Raufi\A Musaddiq"; display: block; white-space: pre; text-align: center;
-    font: 400 48.54cqh/1.03 Dela,system-ui; color: #edfff8;
+    font: 400 max(var(--signature-size),48.54cqh)/1.03 Dela,system-ui; color: #edfff8;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -78,65 +82,65 @@ body { margin: 0; overflow: hidden; background: #031925; color: #edfff8; font: 1
   from { opacity: 0; transform: translateY(.025em) scale(1.012) }
   to { opacity: 1; transform: translateY(0) scale(1) }
 }
-#access button[data-id^="00000000000001"] {
+:is(#access,#access-overlay) button[data-id^="00000000000001"] {
   background: var(--pic) center / 100% 100% no-repeat;
   border-radius: 12px;
 }
-#access button[data-id="0000000000000113"] { --pic: url(art/avatar.webp); border-radius: 50% }
-#access button[data-id="0000000000000122"] { --pic: url(art/34.png); border-radius: 0 }
-#access button[data-id="0000000000000123"] { --pic: url(art/musaddiqr-story.jpg) }
-#access button[data-id="0000000000000124"] { --pic: url(art/inbox.webp) }
-#surface:not(:has([aria-label="Back to reef"])) #access button[data-id^="000000000000000"]:is([data-id$="e"],[data-id$="f"])::before,
-#surface:not(:has([aria-label="Back to reef"])) #access button[data-id^="000000000000001"]:is([data-id$="0"],[data-id$="1"],[data-id$="2"],[data-id$="3"])::before {
+:is(#access,#access-overlay) button[data-id="0000000000000113"] { --pic: url(art/avatar.webp); border-radius: 50% }
+:is(#access,#access-overlay) button[data-id="0000000000000122"] { --pic: url(art/34.png); border-radius: 0 }
+:is(#access,#access-overlay) button[data-id="0000000000000123"] { --pic: url(art/musaddiqr-story.jpg) }
+:is(#access,#access-overlay) button[data-id="0000000000000124"] { --pic: url(art/inbox.webp) }
+#surface:not(:has([aria-label="Back to reef"])) :is(#access,#access-overlay) button[data-id^="000000000000000"]:is([data-id$="e"],[data-id$="f"])::before,
+#surface:not(:has([aria-label="Back to reef"])) :is(#access,#access-overlay) button[data-id^="000000000000001"]:is([data-id$="0"],[data-id$="1"],[data-id$="2"],[data-id$="3"])::before {
   content: ""; position: absolute; top: 5px; left: 5px; width: 58px; height: 38px;
   background: var(--pic) center / cover; border-radius: 6px;
 }
 @media(max-width:759px),(max-aspect-ratio:19/20) {
-  #access button::before { --thumb: 32px }
-  #surface #access button[data-id]::before { max-width: var(--thumb); max-height: var(--thumb) }
-  #surface #access button[data-id="0000000000000200"]::before { max-width: none; max-height: none }
+  :is(#access,#access-overlay) button::before { --thumb: 32px }
+  #surface :is(#access,#access-overlay) button[data-id]::before { max-width: var(--thumb); max-height: var(--thumb) }
+  #surface :is(#access,#access-overlay) button[data-id="0000000000000200"]::before { max-width: none; max-height: none }
 }
 #error, noscript { position: absolute; inset: 30% 12% auto; padding: 24px; background: #06202c }
 a { color: #7eeccc }
-nav a { display: none }
+body > nav > a { display: none }
 @supports (anchor-name: --action) {
-  nav a {
+  body > nav > a {
     position: fixed; left: anchor(left); top: anchor(top);
     width: anchor-size(width); height: anchor-size(height);
     border-radius: 6px; color: transparent; overflow: hidden; white-space: nowrap;
   }
-  nav a:focus-visible { outline: 2px solid #80efd0 }
+  body > nav > a:focus-visible { outline: 2px solid #80efd0 }
 }
-#access button[data-id="000000000000010d"], #access button[data-id="000000000000000e"] { --pic: url(art/richmod.webp) }
-#access button[data-id="000000000000010e"], #access button[data-id="000000000000000f"] { --pic: url(art/moon.webp) }
-#access button[data-id="000000000000010f"], #access button[data-id="0000000000000010"] { --pic: url(art/chatz.webp) }
-#access button[data-id="0000000000000110"], #access button[data-id="0000000000000011"] { --pic: url(art/literouter.webp) }
-#access button[data-id="0000000000000111"], #access button[data-id="0000000000000012"] { --pic: url(art/17.png) }
-#access button[data-id="0000000000000112"], #access button[data-id="0000000000000013"] { --pic: url(art/sorot.webp) }
+:is(#access,#access-overlay) button[data-id="000000000000010d"], :is(#access,#access-overlay) button[data-id="000000000000000e"] { --pic: url(art/richmod.webp) }
+:is(#access,#access-overlay) button[data-id="000000000000010e"], :is(#access,#access-overlay) button[data-id="000000000000000f"] { --pic: url(art/moon.webp) }
+:is(#access,#access-overlay) button[data-id="000000000000010f"], :is(#access,#access-overlay) button[data-id="0000000000000010"] { --pic: url(art/chatz.webp) }
+:is(#access,#access-overlay) button[data-id="0000000000000110"], :is(#access,#access-overlay) button[data-id="0000000000000011"] { --pic: url(art/literouter.webp) }
+:is(#access,#access-overlay) button[data-id="0000000000000111"], :is(#access,#access-overlay) button[data-id="0000000000000012"] { --pic: url(art/17.png) }
+:is(#access,#access-overlay) button[data-id="0000000000000112"], :is(#access,#access-overlay) button[data-id="0000000000000013"] { --pic: url(art/sorot.webp) }
 
 @supports (anchor-name: --action) {
-  #access button[data-id="000000000000001c"] { anchor-name: --link28 }
-  body:has(#access button[data-id="000000000000001c"]) #link28 { display: block; position-anchor: --link28 }
-  #access button[data-id="000000000000001e"] { anchor-name: --link30 }
-  body:has(#access button[data-id="000000000000001e"]) #link30 { display: block; position-anchor: --link30 }
-  #access button[data-id="000000000000001f"] { anchor-name: --link31 }
-  body:has(#access button[data-id="000000000000001f"]) #link31 { display: block; position-anchor: --link31 }
-  #access button[data-id="0000000000000020"] { anchor-name: --link32 }
-  body:has(#access button[data-id="0000000000000020"]) #link32 { display: block; position-anchor: --link32 }
-  #access button[data-id="0000000000000021"] { anchor-name: --link33 }
-  body:has(#access button[data-id="0000000000000021"]) #link33 { display: block; position-anchor: --link33 }
-  #access button[data-id="0000000000000022"] { anchor-name: --link34 }
-  body:has(#access button[data-id="0000000000000022"]) #link34 { display: block; position-anchor: --link34 }
-  #access button[data-id="0000000000000023"] { anchor-name: --link35 }
-  body:has(#access button[data-id="0000000000000023"]) #link35 { display: block; position-anchor: --link35 }
-  #access button[data-id="0000000000000024"] { anchor-name: --link36 }
-  body:has(#access button[data-id="0000000000000024"]) #link36 { display: block; position-anchor: --link36 }
-  #access button[data-id="0000000000000025"] { anchor-name: --link37 }
-  body:has(#access button[data-id="0000000000000025"]) #link37 { display: block; position-anchor: --link37 }
-  #access button[data-id="0000000000000026"] { anchor-name: --link38 }
-  body:has(#access button[data-id="0000000000000026"]) #link38 { display: block; position-anchor: --link38 }
-  #access button[data-id="0000000000000027"] { anchor-name: --link39 }
-  body:has(#access button[data-id="0000000000000027"]) #link39 { display: block; position-anchor: --link39 }
+  :is(#access,#access-overlay) button[data-id="000000000000001c"] { anchor-name: --link28 }
+  body:has(:is(#access,#access-overlay) button[data-id="000000000000001c"]) #link28 { display: block; position-anchor: --link28 }
+  :is(#access,#access-overlay) button[data-id="000000000000001e"] { anchor-name: --link30 }
+  body:has(:is(#access,#access-overlay) button[data-id="000000000000001e"]) #link30 { display: block; position-anchor: --link30 }
+  :is(#access,#access-overlay) button[data-id="000000000000001f"] { anchor-name: --link31 }
+  body:has(:is(#access,#access-overlay) button[data-id="000000000000001f"]) #link31 { display: block; position-anchor: --link31 }
+  :is(#access,#access-overlay) button[data-id="0000000000000020"] { anchor-name: --link32 }
+  body:has(:is(#access,#access-overlay) button[data-id="0000000000000020"]) #link32 { display: block; position-anchor: --link32 }
+  :is(#access,#access-overlay) button[data-id="0000000000000021"] { anchor-name: --link33 }
+  body:has(:is(#access,#access-overlay) button[data-id="0000000000000021"]) #link33 { display: block; position-anchor: --link33 }
+  :is(#access,#access-overlay) button[data-id="0000000000000022"] { anchor-name: --link34 }
+  body:has(:is(#access,#access-overlay) button[data-id="0000000000000022"]) #link34 { display: block; position-anchor: --link34 }
+  :is(#access,#access-overlay) button[data-id="0000000000000023"] { anchor-name: --link35 }
+  body:has(:is(#access,#access-overlay) button[data-id="0000000000000023"]) #link35 { display: block; position-anchor: --link35 }
+  :is(#access,#access-overlay) button[data-id="0000000000000024"] { anchor-name: --link36 }
+  body:has(:is(#access,#access-overlay) button[data-id="0000000000000024"]) #link36 { display: block; position-anchor: --link36 }
+  :is(#access,#access-overlay) button[data-id="0000000000000025"] { anchor-name: --link37 }
+  body:has(:is(#access,#access-overlay) button[data-id="0000000000000025"]) #link37 { display: block; position-anchor: --link37 }
+  :is(#access,#access-overlay) button[data-id="0000000000000026"] { anchor-name: --link38 }
+  body:has(:is(#access,#access-overlay) button[data-id="0000000000000026"]) #link38 { display: block; position-anchor: --link38 }
+  :is(#access,#access-overlay) button[data-id="0000000000000027"] { anchor-name: --link39 }
+  body:has(:is(#access,#access-overlay) button[data-id="0000000000000027"]) #link39 { display: block; position-anchor: --link39 }
 }
 
 
@@ -151,21 +155,99 @@ body > details { display: none }
 }
 
 /* Request the reef and coral layers when the visitor leaves Caldera. */
-#surface:is(:not(:has(#access button)),:has([aria-label="Dive into the reef"])),
-#surface:is(:not(:has(#access button)),:has([aria-label="Dive into the reef"]))::after { background: #031925 }
+#surface:is(:not(:has(:is(#access,#access-overlay) button)),:has([aria-label="Dive into the reef"])),
+#surface:is(:not(:has(:is(#access,#access-overlay) button)),:has([aria-label="Dive into the reef"]))::after { background: #031925 }
 #surface:has([aria-label="Back to reef"]) {
   background: linear-gradient(#01101adc,#000b13e0),var(--sea) center / cover;
 }
 
 /* Sign the opening before the larger, interactive lettering forms. */
-#surface:is(:not(:has(#access button)),:has([aria-label="Dive into the reef"])) #signature {
+#surface:is(:not(:has(:is(#access,#access-overlay) button)),:has([aria-label="Dive into the reef"])) #signature {
   display: block; position: absolute; inset: max(28px,5.2vh) 0 auto;
   pointer-events: none; text-align: center;
 }
-#surface:is(:not(:has(#access button)),:has([aria-label="Dive into the reef"])) #signature h1 {
+#surface:is(:not(:has(:is(#access,#access-overlay) button)),:has([aria-label="Dive into the reef"])) #signature h1 {
   margin: 0; color: #edfff8; font: 400 clamp(17px,1.6vw,24px)/1.1 Dela,system-ui;
   letter-spacing: -.035em; animation: none;
 }
 #surface:has([aria-label="Dive into the reef"]) #signature span { pointer-events: none }
-#surface:is(:not(:has(#access button)),:has([aria-label="Dive into the reef"])) #signature br { display: none }
-#surface:is(:not(:has(#access button)),:has([aria-label="Dive into the reef"])) #signature span:nth-of-type(6) { margin-left: .26em }
+#surface:is(:not(:has(:is(#access,#access-overlay) button)),:has([aria-label="Dive into the reef"])) #signature br { display: none }
+#surface:is(:not(:has(:is(#access,#access-overlay) button)),:has([aria-label="Dive into the reef"])) #signature span:nth-of-type(6) { margin-left: .26em }
+
+/* Reading fallback: real text for no-JS, blocked modules, Wasm failures,
+   and the original /#work and project fragments. It stays out of the
+   interactive reef unless :target or the fallback path opens it. */
+.skip {
+  position: fixed; top: 8px; left: 8px; z-index: 30;
+  padding: 10px 14px; border-radius: 8px; background: #06202c;
+  color: #edfff8; font: 600 16px/1.2 system-ui,sans-serif;
+  transform: translateY(-200%);
+}
+.skip:focus, .skip:focus-visible { transform: none; outline: 2px solid #80efd0; outline-offset: 2px }
+body > article.read {
+  position: fixed; inset: 0; z-index: 10; overflow-y: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: max(20px,env(safe-area-inset-top),6vh) clamp(18px,5vw,40px) max(56px,env(safe-area-inset-bottom));
+  background: #031925;
+  color: #edfff8; font: 16px/1.6 system-ui,sans-serif;
+  visibility: hidden; opacity: 0;
+  animation: read-fallback 0s 2s forwards;
+}
+@keyframes read-fallback { to { visibility: visible; opacity: 1 } }
+body > article.read > * { max-width: 70ch; margin-inline: auto }
+body > article.read header { margin-bottom: clamp(28px,6vw,52px) }
+body > article.read h1 {
+  margin: 0 0 .35em; color: #edfff8;
+  font: 400 clamp(28px,7vw,48px)/1.06 Dela,system-ui;
+  letter-spacing: -.035em;
+}
+body > article.read h2 { margin: 0 0 .55em; font-size: clamp(20px,4vw,27px); line-height: 1.2; letter-spacing: -.02em }
+body > article.read h3 { margin: 0 0 .4em; font-size: 18px; line-height: 1.3 }
+body > article.read p { margin: 0 0 .9em }
+body > article.read ul { margin: 0 0 1.2em; padding-left: 1.25em }
+body > article.read li { margin-bottom: .45em }
+body > article.read a { color: #7eeccc; text-underline-offset: .18em; overflow-wrap: anywhere }
+body > article.read a:hover { color: #ffb18d }
+body > article.read a:focus-visible { outline: 2px solid #80efd0; outline-offset: 3px; border-radius: 4px; color: #edfff8 }
+body > article.read nav { display: flex; flex-wrap: wrap; gap: .25rem 1.1rem; margin: .9rem 0 0 }
+body > article.read nav a { display: inline-flex; align-items: center; min-height: 44px; padding: .25rem 0 }
+body > article.read section { margin-top: 1.1rem }
+body > article.read section section { margin-top: 1.15rem; padding-top: 1.15rem; border-top: 1px solid #ffffff1f }
+body > article.read section section h3 { margin-top: 0 }
+body > article.read #map { margin-top: 1.15rem }
+body > article.read footer { margin-top: 1.4rem; padding-top: 1.4rem; border-top: 1px solid #ffffff1f }
+body > article.read #hire { padding-bottom: 1rem }
+body > article.read [id] { scroll-margin-top: 16px }
+body > article.read [tabindex="-1"]:focus-visible { outline: 2px solid #80efd0; outline-offset: 6px }
+body:not(:has(#overlay)) > details { display: none }
+body:has(#overlay):not(:has(#error:not([hidden]))):not(:has(.read :target)) > article.read {
+  animation: none; visibility: hidden; opacity: 0;
+}
+body:has(.read :target) > article.read,
+body:has(#error:not([hidden])) > article.read {
+  animation: none; visibility: visible; opacity: 1;
+}
+body:has(.read :target) > #surface,
+body:has(#error:not([hidden])) > #surface { visibility: hidden; background: #031925 }
+body:has(.read :target) > #surface::before,
+body:has(.read :target) > #surface::after,
+body:has(#error:not([hidden])) > #surface::before,
+body:has(#error:not([hidden])) > #surface::after { background: none }
+body:has(.read :target) > nav,
+body:has(.read :target) > details,
+body:has(#error:not([hidden])) > nav,
+body:has(#error:not([hidden])) > details { display: none }
+body:has(.read :target) > #error,
+body:has(.read :target) > noscript,
+body:has(#error:not([hidden])) > #error { visibility: hidden }
+@media (scripting: none) {
+  body > article.read { animation: none; visibility: visible; opacity: 1 }
+  body > #surface { display: none }
+  body > details, body > noscript { display: none }
+}
+
+/* Use the text edition where the interactive panels would be clipped. */
+@media (max-width:355px), (max-height:539px) {
+  body > #surface, body > nav, body > details { visibility: hidden }
+  body > article.read { visibility: visible !important; opacity: 1 !important; animation: none !important }
+}

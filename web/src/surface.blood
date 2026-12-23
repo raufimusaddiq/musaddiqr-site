@@ -7,6 +7,7 @@ priv struct Browser {
     c:Canvas
     s:State
     hits:Vec<Hit>
+    focus:u64 = 0
     now:u64 = 0
     reveal:f64 = 1.0
     down:bool = false
@@ -15,6 +16,9 @@ priv struct Browser {
     px:f64 = 0.0
     py:f64 = 0.0
     prev_y:f64 = 0.0
+    drag_max:f64 = 0.0
+    drag_from:f64 = 0.0
+    down_ns:u64 = 0
 }
 
 @export("open_surface")
@@ -30,6 +34,7 @@ pub fn close_surface(handle:u64) -> bool {
 }
 
 priv fn describe(s:State,id:u64) -> str {
+    if id==44 {return "Explore projects"}
     if id>=14 && id<=19 {return gal_name(id-14)}
     if id>=34 && id<=39 {return "${gal_name(id-34)} on GitHub"}
     match id {
@@ -111,6 +116,41 @@ priv fn at_point(app:Browser,x:f64,y:f64) -> u64 {
     0
 }
 
+priv fn page_round(x:f64) -> f64 {
+    std.f64.floor(x+0.5)
+}
+
+priv fn page_ceil(x:f64) -> f64 {
+    -std.f64.floor(-x)
+}
+
+priv fn in_projects(x:f64) -> bool {
+    x>=0.5 && x<=7.5
+}
+
+priv fn settle_drag(mut app:Browser,x:f64,y:f64) {
+    if app.s.modal!=0 || app.s.sonar || app.s.opening || app.s.leave<0.48 || app.s.drag || app.drag_max<=7.0 {return}
+    if !in_projects(app.drag_from) && !in_projects(app.s.target) {return}
+    let dy=y-app.py
+    let last=last_page(app.s)
+    let dt=if app.now>app.down_ns && app.down_ns>0 {(app.now-app.down_ns).to_f64()/1000000000.0} else {0.0}
+    let speed=if dt>0.0 {std.f64.abs(dy)/dt} else {0.0}
+    let vertical=std.f64.abs(dy)>=std.f64.abs(x-app.px)
+    let flick=vertical && std.f64.abs(dy)>=std.f64.max(24.0,app.s.h*0.03) && (dt==0.0 || speed>=300.0)
+    let page=if app.drag_max>=app.s.h*0.15 && (!flick || std.f64.abs(dy)>=app.s.h*0.5) {
+        page_round(app.s.target)
+    } else if flick {
+        if dy<0.0 {std.f64.floor(app.s.target)+1.0} else {page_ceil(app.s.target)-1.0}
+    } else {
+        page_round(app.drag_from)
+    }
+    let target=std.f64.max(0.0,std.f64.min(last,page))
+    let delta=target-app.s.target
+    if delta!=0.0 {scroll_by(mut app.s,delta)}
+    app.s.target=target
+    if app.s.paused || app.s.reduced {app.s.scroll=target}
+}
+
 priv fn route(mut app:Browser,kind:u32,mods:u32,a:i32,b:i32) {
     let x=a.to_f64()/16.0
     let y=b.to_f64()/16.0
@@ -129,20 +169,27 @@ priv fn route(mut app:Browser,kind:u32,mods:u32,a:i32,b:i32) {
         3=>{
             if app.down && !app.s.drag {
                 if std.f64.abs(x-app.px)+std.f64.abs(y-app.py)>7.0 {app.moved=true}
-                if app.moved {scroll(mut app,app.prev_y-y)}
-                app.prev_y=y
+                if app.moved {
+                    app.drag_max=std.f64.max(app.drag_max,std.f64.abs(y-app.py))
+                    scroll(mut app,app.prev_y-y)
+                    app.prev_y=y
+                }
             }
             if a<0 && b<0 && !app.down {
                 pointer(mut app.s,app.s.w*0.5,app.s.h*0.5)
             } else {pointer(mut app.s,x,y)}
         }
         4=>{
+            app.focus=0
             pointer(mut app.s,x,y)
             app.px=x
             app.py=y
             app.prev_y=y
             app.down=true
             app.moved=false
+            app.drag_max=0.0
+            app.drag_from=app.s.target
+            app.down_ns=app.now
             app.press=at_point(app,x,y)
             if app.press==40 {
                 seek_tide(mut app.s,app.hits,x)
@@ -151,17 +198,33 @@ priv fn route(mut app:Browser,kind:u32,mods:u32,a:i32,b:i32) {
         }
         5=>{
             let id=app.press
-            if app.down && !app.moved && !app.s.drag && at_point(app,x,y)==id {trigger(mut app,id)}
+            if app.down {
+                let slider=app.s.drag
+                let opening=app.s.opening
+                if std.f64.abs(x-app.px)+std.f64.abs(y-app.py)>7.0 {app.moved=true}
+                if !slider {
+                    app.drag_max=std.f64.max(app.drag_max,std.f64.abs(y-app.py))
+                    if app.moved {
+                        let dy=app.prev_y-y
+                        if dy!=0.0 {scroll(mut app,dy)}
+                        if !opening {settle_drag(mut app,x,y)}
+                    }
+                }
+                if !app.moved && !slider && at_point(app,x,y)==id {trigger(mut app,id)}
+            }
             app.down=false
             app.s.drag=false
         }
         6=>scroll(mut app,-y)
         7=>{
-            let id=key(mut app.s,a)
+            let id=if (a==13 || a==32) && app.focus!=0 {app.focus} else {key(mut app.s,a)}
             trigger(mut app,id)
         }
-        12=>{app.down=false;app.s.drag=false}
-        17=>{if mods==1 && a>0 {trigger(mut app,a.to_u64())}}
+        12=>{app.down=false;app.s.drag=false;app.focus=0}
+        17=>{
+            if mods==1 && a>0 {trigger(mut app,a.to_u64())}
+            if mods==2 {app.focus=if a>0 {a.to_u64()} else {0}}
+        }
         _=>()
     }
 }
@@ -194,15 +257,23 @@ pub fn step_surface(handle:u64,now:u64,kind:u32,mods:u32,a:i32,b:i32,mut header:
     defer {std.hot.box_put(handle,move app)}
     let dt=if app.now>0 && now>=app.now && now-app.now<5000000000 {(now-app.now).to_f64()/1000000000.0} else {0.0}
     app.now=now
+    for i in 0..32 {header[i]=0}
+    header[0]=2
     let entering=app.s.opening
-    route(mut app,kind,mods,a,b)
+    if kind==2 || (app.s.w>=356.0 && app.s.h>=540.0) {route(mut app,kind,mods,a,b)}
+    if app.s.w<356.0 || app.s.h<540.0 {return 1}
     if app.s.modal==0 {step(mut app.s,dt)}
     if entering && !app.s.opening {app.reveal=0.0}
     else {app.reveal=clamp01(app.reveal+dt/1.73)}
     if app.s.reduced || app.s.paused || app.s.sonar || app.s.target>0.0 || app.s.modal>0 {app.reveal=1.0}
     render(mut app)
-    for i in 0..32 {header[i]=0}
-    header[0]=2
+    if app.s.modal!=0 {header[1]=64}
+    if app.focus!=0 {
+        for ctl in app.c.controls {
+            if ctl.id==app.focus && (ctl.flags&8)==0 {header[14]=app.focus.to_u32();break}
+        }
+        if header[14]==0 {app.focus=0}
+    }
     let traveling=std.f64.abs(app.s.scroll-app.s.target)>0.00005
     if app.s.modal==0 && ((!app.s.paused && !app.s.reduced) || traveling) {header[1]=4}
     header[2]=app.c.shapes.len().to_u32()

@@ -200,7 +200,7 @@ priv fn draw(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
         if n==0 { hero_page(mut c,s,mut hits) }
         else if n==1 {
             title(mut c,"Selected work",s.w*0.5,s.h*0.49,s.w*0.9,s.w*0.077)
-            pill(mut c,s,mut hits,14,"Explore projects  ↓",box(s.w*0.5-99.0,s.h*0.57,198.0,48.0),CORAL)
+            pill(mut c,s,mut hits,44,"Explore projects  ↓",box(s.w*0.5-99.0,s.h*0.57,198.0,48.0),CORAL)
         } else if n<8 { project_page(mut c,s,mut hits,n-2) }
         else if n<last-2 { workflows_page(mut c,s,n-8) }
         else if n==last-2 { walkthrough(mut c,s,mut hits) }

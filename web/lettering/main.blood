@@ -21,14 +21,46 @@ priv fn row(mut cells:[u8],font:Font,label:str,baseline:u64) {
     }
 }
 
+priv const MASK_PACK:str="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+// Run lengths alternate 0/1 from an empty first cell. 1..63 are one symbol;
+// 64+ is '_' plus low/high 6-bit symbols. All symbols are ASCII-safe.
+priv fn pack_run(mut out:str,n:u64) {
+    if n<64 {
+        out.push(MASK_PACK[n-1..n])
+    } else {
+        let v=n-64
+        let lo=v&63
+        let hi=v>>6
+        out.push(MASK_PACK[63..64])
+        out.push(MASK_PACK[lo..lo+1])
+        out.push(MASK_PACK[hi..hi+1])
+    }
+}
+
+priv fn pack(cells:[u8]) -> str {
+    let out=""
+    let bit:u8=48
+    let run:u64=0
+    for c in cells {
+        if c==bit {run+=1} else {
+            pack_run(mut out,run)
+            bit=if bit==48 {49} else {48}
+            run=1
+        }
+    }
+    pack_run(mut out,run)
+    out
+}
+
 priv fn make() -> u8 needs {std.sys.Fs} fails {std.sys.IoError} {
     let bytes=std.sys.Fs.read("../../native/assets/display.ttf")?
     let .Some(font)=load_font(bytes.view_of(),30) else {return 1}
     let cells=Vec.filled<u8>(192*66,48)
     row(mut cells.slice_mut(0,cells.len()),font,"Raufi",28)
     row(mut cells.slice_mut(0,cells.len()),font,"Musaddiq",59)
-    let grid=std.text.from_utf8(cells) ?? ""
-    std.sys.write_text("../.build/marks.blood","namespace reef\n\npriv const MARKS:str=\"$grid\"\n")?
+    let packed=pack(cells.view_of())
+    std.sys.write_text("../.build/marks.blood","namespace reef\n\npriv const MARKS:str=\"$packed\"\n")?
     0
 }
 

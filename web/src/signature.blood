@@ -76,6 +76,8 @@ priv fn signature(mut c:Canvas,s:State,progress:f64) {
             mote(mut c,dx+spread*u,dy+spread*v-gap*push*3.0,gap*(0.20+0.29*seed),if k<0.38 {CORAL} else {AQUA},push*1.5)
             continue
         }
+        let strength=smooth((progress-k*0.068)/0.11)*(1.0-smooth((progress-0.82-0.05*seed)/0.13))
+        if strength*0.97<0.018 {continue}
         let u=mdl_clamp(ex*0.262+(seed-0.5)*0.95,-0.997,0.997)
         let v=mdl_wrap(0.381966*fi+ex*0.32)
         let start=wing_point(u,v,t,bank,tilt,radius,cx+0.03*s.w*s.yaw,cy)
@@ -87,7 +89,6 @@ priv fn signature(mut c:Canvas,s:State,progress:f64) {
         let angle=ripple*0.56+2.0*travel
         let x=start.x+(dx-start.x)*travel+swirl*radius*(0.37*std.f64.cos(angle)+u*0.28)
         let y=start.y+(dy-start.y)*travel+swirl*radius*(ribbon*0.29+0.17*std.f64.sin(ripple)-0.18*std.f64.cos(2.0*u))
-        let strength=smooth((progress-k*0.068)/0.11)*(1.0-smooth((progress-0.82-0.05*seed)/0.13))
         let ink=if seed>0.78 {0xffac81} else if k>0.65 {0x70f5ec} else {0xf1fff2}
         let scale=0.27+0.32*travel+0.37*swirl*seed
         mote(mut c,x,y,std.f64.max(0.82,scale*gap),ink,strength*(0.54+seed*0.43))
@@ -95,10 +96,15 @@ priv fn signature(mut c:Canvas,s:State,progress:f64) {
 }
 
 test "the name is sampled from both lines of the actual display font" {
-    assert MARKS.len()==192*66
-    let count:u64=0
-    for i in 0..MARKS.len() {if MARKS.byte(i)==49 {count+=1}}
-    assert count>3000 && count<4500
+    assert MARKS.len()==865
+    let c=canvas()
+    assert c.glyphs.len()==3664
+    assert c.glyphs[0]==712
+    assert c.glyphs[1832]==8662
+    assert c.glyphs[3663]==12661
+    let total:u64=0
+    for i in 0..c.glyphs.len() {total+=c.glyphs[i]}
+    assert total==27170209
 }
 
 // The same lettering supplies the initial positions of the Sonar school.
@@ -112,7 +118,7 @@ priv fn signal_seed(c:Canvas,s:State,i:u64) -> Box {
 
 test "name and Sonar share the Dela coordinates" {
     let c=canvas()
-    assert c.glyphs.len()>3000
+    assert c.glyphs.len()==3664
     let s=State{w:390.0,h:844.0}
     for i in 0..1664 {
         let p=signal_seed(c,s,i)

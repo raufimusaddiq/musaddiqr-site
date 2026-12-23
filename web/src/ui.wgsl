@@ -11,23 +11,19 @@ struct Instance {
 var<private> world:State;
 
 fn scene() {
-  let first=items[0];
-  let time=bitcast<vec2f>(first.extra);
-  let gaze=bitcast<vec2f>(first.second);
-  world.phase=time.x;
-  world.departure=time.y;
-  world.yaw=gaze.x;
-  world.tilt=gaze.y;
+  world.phase=bitcast<f32>(items[0].extra.x);
+  world.departure=bitcast<f32>(items[0].extra.y);
+  world.yaw=bitcast<f32>(items[0].second.x);
+  world.tilt=bitcast<f32>(items[0].second.y);
   world.aspect=frame.size.x/frame.size.y;
-  world.resolution=frame.size*frame.scale;
   world.seed=96.72262;
-  world.depth=bitcast<vec2f>(first.shadow).x*.24;
+  world.depth=bitcast<f32>(items[0].shadow.x)*.24;
 }
 
 // Adapted from site/assets/principles.wgsl. Preserve the projection,
 // animated normals, anti-aliased eyespots and the shared incoming light.
 const tau=6.2831853;
-fn rot(a:f32)->mat2x2f{return mat2x2f(cos(a),sin(a),-sin(a),cos(a));}
+fn rot(a:f32)->mat2x2f{let c=cos(a);let s=sin(a);return mat2x2f(c,s,-s,c);}
 
 struct Ray {
   @builtin(position) position:vec4f,
@@ -36,57 +32,75 @@ struct Ray {
   @location(2) info:vec2f
 }
 // Layer zero forms the wing. Layers one to five form the separate tendrils.
-fn wing(vertexID:u32,id:u32,cols:u32,rows:u32)->Ray{
+fn wing(vertexID:u32,id:u32,cols:u32,rows:u32,metric:vec2f)->Ray{
   let cell=vertexID/6u;
   let corner=array(0u,1u,2u,2u,1u,3u)[vertexID%6u];
   let u=(f32(cell/rows+corner%2u)/f32(cols)-.5)*2.;
   let v=f32(cell%rows+corner/2u)/f32(rows);
-  let wing=abs(u);
   let t=tau*world.phase+.045*world.seed;
-  let beat=t*6.+6.*wing-2.*v;
-  let chord=pow(max(.001,1.-wing),1.22);
-  let snout=.57-.43*wing+.19*exp(-pow(abs(wing-.13)*19.,2.));
-  let swim=.25*wing*sin(beat)+.06*sin(13.*wing+t*4.)*v;
-  var p=vec3f(u*1.15,snout-v*(1.08*chord+.035)+swim,.48*wing*sin(beat-1.2)+.23*chord*sin(v*3.14));
+  var p:vec3f;
   if(id>0u){
     let i=f32(id)-3.;
     let x=.044*i*(1.-v)+.29*v*sin(v*5.+t*4.+i*.34);
     p=vec3f(x+u*(.017-.014*v),-.22-1.65*v+.012*i,.14*cos(v*7.+t*4.));
+  } else {
+    let wing=abs(u);
+    let beat=t*6.+6.*wing-2.*v;
+    let chord=pow(max(.001,1.-wing),1.22);
+    let d=abs(wing-.13)*19.;
+    let snout=.57-.43*wing+.19*exp(-(d*d));
+    let swim=.25*wing*sin(beat)+.06*sin(13.*wing+t*4.)*v;
+    p=vec3f(u*1.15,snout-v*(1.08*chord+.035)+swim,.48*wing*sin(beat-1.2)+.23*chord*sin(v*3.14));
   }
   let bank=rot(-.18+.15*sin(3.*t)+.15*world.yaw);
   let yz=rot(.27*cos(t*2.)+world.tilt*.5)*p.yz;
   let pos=bank*vec2f(p.x,yz.x)/(1.-yz.y*.36);
-  let metric=vec2f(max(1.,world.aspect),max(1.,1./world.aspect));
   let leave=smoothstep(0.,1.,world.departure);
   let anchor=vec2f(.06*world.yaw,.13+.028*sin(t*2.)-.11*world.tilt+leave*.18);
   let size=mix(.65,.635,smoothstep(1.,1.5,world.aspect));
   let travel=pos*size*(1.+.25*leave)/metric;
   return Ray(vec4f(anchor+travel,0.,1.),vec2f(u,v),p,vec2f(t,f32(id)));
 }
-fn shade(f:Ray,normal:vec3f,spotWidth:f32,wingWidth:f32)->vec4f{
+// Same light equations as lighting.wgsl, with its frame-constant terms
+// (ending, chapter and velocity are zero here) hoisted into the vertex stage.
+fn mantaLight(uv:vec2f,surface:f32,optical:f32)->vec3f{
+  let x=uv.x+world.yaw*.02325;
+  let y=uv.y+world.tilt*.02325;
+  return normalize(vec3f((surface-x)*min(world.aspect,1.95),.74+.34*y,.77+.095*optical));
+}
+fn mantaPool(uv:vec2f,surface:f32,optical:f32)->f32{
+  let y=max(0.,uv.y+world.tilt*.02325+.39*optical);
+  let d=(uv.x+world.yaw*.02325-surface-.23*y)/(.255+.54*y);
+  return exp(-1.1025*d*d);
+}
+fn pow5(x:f32)->f32{let x2=x*x;return x2*x2*x;}
+fn pow9(x:f32)->f32{let x2=x*x;let x4=x2*x2;return x4*x4*x;}
+fn pow12(x:f32)->f32{let x2=x*x;let x4=x2*x2;return x4*x4*x4;}
+fn shade(f:Ray,normal:vec3f,spot:f32,spotWidth:f32,wingWidth:f32,surface:f32,optical:f32,departure:f32)->vec4f{
   let a=abs(f.uv.x);
   let v=f.uv.y;
   let t=f.info.x;
-  let spot=length((vec2f(a,v)-vec2f(.46,.42))*vec2f(1.,.52));
-  let irisAA=1.-smoothstep(1.,3.14,spotWidth*120.);
-  let ribAA=1.-smoothstep(1.,3.14,wingWidth*132.);
   let pearl=vec3f(1.,.97,.83);
   let gold=vec3f(1.,.79,.37);
   let coral=vec3f(1.,.25,.16);
   let edge=mix(pearl,gold,smoothstep(.2,.9,a));
-  let core=vec3f(.98,.28,.27);
   if(f.info.y>.5){
     let pulse=.55+.45*cos(t*5.-v*16.+f.info.y*.65);
     let thread=mix(edge,coral,smoothstep(.48,.84,v));
-    return vec4f(mix(thread,vec3f(1.),pulse*.65),(1.-v)*(.54+.46*pulse)*(1.-world.departure));
+    return vec4f(mix(thread,vec3f(1.),pulse*.65),(1.-v)*(.54+.46*pulse)*(1.-departure));
   }
-  let shell=sin(a*34.-v*9.+2.*sin(4.*a+v*6.)+t*2.);
-  let veins=pow(max(0.,shell),12.);
-  let seaUV=f.position.xy/world.resolution;
-  let L=incoming(seaUV);
-  let gleam=pow(abs(dot(normal,L)),5.);
-  let hue=.47+.31*sin(11.*a-5.*v+t*2.)+.22*cos(v*12.+t);
-  let rim=pow(1.-min(v,1.-v)*2.,9.);
+  let core=vec3f(.98,.28,.27);
+  let irisAA=1.-smoothstep(1.,3.14,spotWidth*120.);
+  let ribAA=1.-smoothstep(1.,3.14,wingWidth*132.);
+  let t2=t*2.;
+  let shell=sin(a*34.-v*9.+2.*sin(4.*a+v*6.)+t2);
+  let veins=pow12(max(0.,shell));
+  let seaUV=f.position.xy/(frame.size*frame.scale);
+  let L=mantaLight(seaUV,surface,optical);
+  let lit=abs(dot(normal,L));
+  let gleam=pow5(lit);
+  let hue=.47+.31*sin(11.*a-5.*v+t2)+.22*cos(v*12.+t);
+  let rim=pow9(1.-min(v,1.-v)*2.);
   var color=mix(core,edge,hue)*(.66+.4*abs(normal.z))+veins*.21+gleam*.42;
   color=mix(color,pearl,exp(-a*7.)*.93);
   let iris=.5+.5*cos(spot*120.-t*4.)*irisAA;
@@ -94,13 +108,11 @@ fn shade(f:Ray,normal:vec3f,spotWidth:f32,wingWidth:f32)->vec4f{
   color=mix(color,eyespot,1.-smoothstep(.114,.165,spot));
   let warm=smoothstep(.60,.91,a)*.92+smoothstep(.82,1.,v)*.38;
   color=mix(color,coral*(.87+.35*veins),min(1.,warm)*(.53+.31*rim));
-  color+=pearl*rim*.74+pow(max(0.,cos(a*132.+sin(17.*v))),12.)*.18*v*ribAA;
-  let lit=abs(dot(normal,L));
-  let dapple=lace(seaUV)*sunPool(seaUV);
+  color+=pearl*rim*.74+pow12(max(0.,cos(a*132.+sin(17.*v))))*.18*v*ribAA;
+  let dapple=lace(seaUV)*mantaPool(seaUV,surface,optical);
   color*=mix(vec3f(.82,.88,.973),vec3f(1.025,1.,1.),lit);
   color+=vec3f(.10,.119,.111)*dapple*(1.-smoothstep(.03,.32,1.-lit));
-  return vec4f(color,(1.-world.departure));
-
+  return vec4f(color,(1.-departure));
 }
 
 struct Vertex {
@@ -110,39 +122,47 @@ struct Vertex {
   @location(2) info:vec2f,
   @location(3) @interpolate(flat) slot:u32,
   @location(4) @interpolate(flat) kind:u32,
-  @location(5) @interpolate(flat) ink:vec4f
+  @location(5) @interpolate(flat) ink:vec4f,
+  @location(6) @interpolate(flat) sceneA:vec4f,
+  @location(7) @interpolate(flat) sceneB:vec4f
 }
 
 @vertex fn quad_vs(@builtin(vertex_index) vid:u32,@builtin(instance_index) ix:u32)->Vertex{
-  let q=items[ix];
+  let kind=items[ix].kind;
   var o:Vertex;
   o.slot=ix;
-  o.kind=q.kind;
-  if(q.kind>=10u && q.kind<=12u) {
+  o.kind=kind;
+  if(kind>=10u && kind<=12u) {
     scene();
-    let cols=q.second.x;
-    let rows=q.second.y;
+    let grid=items[ix].second;
+    let cols=grid.x;
+    let rows=grid.y;
     let count=cols*rows;
-    let layer=q.extra.x/count;
-    let cell=q.extra.x%count;
-    let fin=select(0u,layer+1u,q.kind==11u);
-    let ray=wing(cell*6u+vid,fin,cols,rows);
+    let index=items[ix].extra.x;
+    let layer=index/count;
+    let cell=index%count;
+    let fin=select(0u,layer+1u,kind==11u);
+    let metric=vec2f(max(1.,world.aspect),max(1.,1./world.aspect));
+    let ray=wing(cell*6u+vid,fin,cols,rows,metric);
     o.position=ray.position;
     o.uv=ray.uv;
     o.coord=ray.coord;
     o.info=ray.info;
-    if(q.kind==10u){
+    o.sceneA=vec4f(world.phase,world.departure,world.yaw,world.tilt);
+    if(kind==10u){
       let L=incoming(vec2f(.5,.42));
       let phi=f32(layer)*2.39996;
       let offset=vec2f(cos(phi),sin(phi))*sqrt((f32(layer)+.5)/5.)*.057;
-      let metric=vec2f(max(1.,world.aspect),max(1.,1./world.aspect));
       let pos=o.position.xy*1.036+(-L.xy*.135+offset)/metric;
       o.position=vec4f(pos,0.,1.);
+    } else {
+      o.sceneB=vec4f(world.aspect,surfaceX(),opticalDepth(),0.);
     }
     return o;
   }
+  let q=items[ix];
   // Canvas 2D draws these strips in place of the mesh.
-  if(q.kind==5u || q.kind==7u || q.kind==9u){o.position=vec4f(2.,2.,0.,1.);return o;}
+  if(kind==5u || kind==7u || kind==9u){o.position=vec4f(2.,2.,0.,1.);return o;}
   let corner=array(0u,1u,2u,2u,1u,3u)[vid];
   let uv=vec2f(f32(corner%2u),f32(corner/2u));
   if(q.kind==17u){
@@ -186,26 +206,32 @@ fn fish(uv:vec2f,info:vec2f,ink:vec4f,extent:f32)->vec4f{
 }
 
 @fragment fn quad_fs(v:Vertex)->@location(0) vec4f{
+  // Derivatives must run in uniform control flow, before the kind dispatch.
   let duv=fwidth(v.uv);
-  let spotWidth=fwidth(length((abs(v.uv)-vec2f(.46,.42))*vec2f(1.,.52)));
-  let normal=cross(dpdx(v.coord),dpdy(v.coord));
+  let spot=length((vec2f(abs(v.uv.x),v.uv.y)-vec2f(.46,.42))*vec2f(1.,.52));
+  let spotWidth=fwidth(spot);
+  let wingNormal=cross(dpdx(v.coord),dpdy(v.coord));
   let k=v.kind;
-  let q=items[v.slot];
   if(k==10u){
     let edge=smoothstep(0.,.15,min(v.uv.y,1.-v.uv.y));
-    return vec4f(0.,0.,0.,edge*.123*(1.-bitcast<vec2f>(items[0].extra).y));
+    return vec4f(0.,0.,0.,edge*.123*(1.-v.sceneA.y));
   }
   if(k==11u || k==12u) {
-    scene();
+    let normal=normalize(wingNormal);
+    world.phase=v.sceneA.x;
+    world.yaw=v.sceneA.z;
+    world.tilt=v.sceneA.w;
+    world.aspect=v.sceneB.x;
     let f=Ray(v.position,v.uv,v.coord,v.info);
-    let c=shade(f,normalize(normal),spotWidth,duv.x);
+    let c=shade(f,normal,spot,spotWidth,duv.x,v.sceneB.y,v.sceneB.z,v.sceneA.y);
     let dist=min(v.uv.y,1.-v.uv.y);
     let aa=clamp(dist/max(duv.y,.00001)+.28,0.,1.);
     let release=.48-.24*abs(v.uv.x)+.07*sin(v.uv.y*9.+5.*v.uv.x);
-    let alpha=c.a*aa*(1.-smoothstep(release,release+.24,world.departure));
+    let alpha=c.a*aa*(1.-smoothstep(release,release+.24,v.sceneA.y));
     return vec4f(pow(clamp(c.rgb*alpha,vec3f(0.),vec3f(1.)),vec3f(2.2)),alpha);
   }
   if(k==18u) {
+    let q=items[v.slot];
     return water(v.position.xy/(frame.size*frame.scale),v.info.x,bitcast<vec2f>(q.second),frame.size.x/frame.size.y);
   }
   if(k==16u) {
@@ -214,23 +240,29 @@ fn fish(uv:vec2f,info:vec2f,ink:vec4f,extent:f32)->vec4f{
     let a=fade*fade*(1.-x*x)*v.ink.a;
     return vec4f(vec3f(.21,.69,1.)*a*a,a);
   }
-  if(k==13u) {return fish(v.uv,v.info,v.ink,q.rect.z);}
+  if(k==13u) {
+    let q=items[v.slot];
+    return fish(v.uv,v.info,v.ink,q.rect.z);
+  }
   if(k==17u){
     let a=cover(abs(v.uv.x)-v.uv.y*.5);
     return vec4f(v.ink.rgb*v.ink.a*a*a,v.ink.a*a);
   }
   if(k==14u){
+    let q=items[v.slot];
     let rgb=vec4f(unpack2x16float(q.second.x),unpack2x16float(q.second.y));
     let d=abs(length(v.uv-.5)-.5)*min(q.rect.z,q.rect.w);
     let mask=cover(d-unpack2x16float(q.extra.x).x*.5);
     return vec4f(rgb.rgb*rgb.a*mask*mask,rgb.a*mask);
   }
   if(k==15u){
+    let q=items[v.slot];
     let u=2.*length(v.uv-.5);
     let core=cover((u-1.)*q.rect.w*.5);
     let a=max(core,.21*exp(-.32*u*u));
     return vec4f(v.ink.rgb*v.ink.a*a*a,v.ink.a*a);
   }
+  let q=items[v.slot];
   let p=v.position.xy/frame.scale;
   var clip=q.clip;
   if((q.flags&32u)!=0u){clip=clips[(q.flags>>16u)*2u];}

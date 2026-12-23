@@ -257,6 +257,10 @@ pub fn action(mut s: State, id: u64) {
         s.coffee = 1
     } else if id == 13 {
         s.coffee = 2
+    } else if id == 44 {
+        s.sonar = false
+        s.project = 0
+        mdl_go(mut s, 2.0)
     } else if id >= 14 && id <= 19 {
         let i = id - 14
         s.project = i

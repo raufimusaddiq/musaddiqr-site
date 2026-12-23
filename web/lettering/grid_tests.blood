@@ -8,3 +8,12 @@ test "glyph mask covers a real line and respects its baseline" {
     assert cells[27*192+96]==49
     assert cells[28*192+96]==48
 }
+
+test "mask runs pack into ASCII-safe tokens" {
+    let small:[u8;5]=[48,49,49,48,48]
+    assert pack(small)=="ABB"
+    let cells=Vec.filled<u8>(129,48)
+    let view=cells.slice_mut(0,129)
+    for i in 1..65 {view[i]=49}
+    assert pack(view)=="A_AA_AA"
+}

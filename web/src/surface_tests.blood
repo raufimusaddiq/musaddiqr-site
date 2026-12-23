@@ -101,3 +101,151 @@ test "the name opens Sonar and the logo replays the opening" {
     trigger(mut app,51)
     assert app.reveal==1.0 && app.s.leave==1.0
 }
+
+test "a far release without a move event cannot click" {
+    let app=Browser{s:State{opening:false,leave:1.0},c:canvas(),hits:[]}
+    app.hits.push(Hit{action:8,area:box(0.0,0.0,390.0,844.0)})
+    route(mut app,4,0,1600,11200)
+    route(mut app,5,0,3200,4000)
+    assert app.s.modal==0
+    assert !app.down
+    assert app.s.target>0.0
+}
+
+test "a project drag settles to the nearest full page" {
+    let app=Browser{s:State{w:390.0,h:844.0,target:3.0,scroll:3.0,opening:false,leave:1.0},c:canvas(),hits:[]}
+    app.now=1_000_000_000u64
+    route(mut app,4,0,6240,11200)
+    app.now=5_000_000_000u64
+    route(mut app,3,0,6240,3104)
+    route(mut app,5,0,6240,3104)
+    assert app.s.target==4.0
+    let back=Browser{s:State{w:390.0,h:844.0,target:3.0,scroll:3.0,opening:false,leave:1.0},c:canvas(),hits:[]}
+    back.now=1_000_000_000u64
+    route(mut back,4,0,6240,11200)
+    back.now=5_000_000_000u64
+    route(mut back,3,0,6240,7168)
+    route(mut back,5,0,6240,7168)
+    assert back.s.target==3.0
+}
+
+test "a short project flick advances to the next page" {
+    let app=Browser{s:State{w:390.0,h:844.0,target:3.0,scroll:3.0,opening:false,leave:1.0},c:canvas(),hits:[]}
+    app.now=1_000_000_000u64
+    route(mut app,4,0,1600,8000)
+    app.now=1_100_000_000u64
+    route(mut app,3,0,1600,6720)
+    route(mut app,5,0,1600,6720)
+    assert app.s.target==4.0
+    let prev=Browser{s:State{w:390.0,h:844.0,target:3.0,scroll:3.0,opening:false,leave:1.0},c:canvas(),hits:[]}
+    prev.now=1_000_000_000u64
+    route(mut prev,4,0,1600,8000)
+    prev.now=1_100_000_000u64
+    route(mut prev,3,0,1600,9280)
+    route(mut prev,5,0,1600,9280)
+    assert prev.s.target==2.0
+}
+
+test "wheel scrolling stays free instead of snapping" {
+    let app=Browser{s:State{w:390.0,h:844.0,target:3.0,scroll:3.0,opening:false,leave:1.0},c:canvas(),hits:[]}
+    route(mut app,6,0,0,-3376)
+    assert app.s.target==3.25
+}
+
+test "modal, sonar and the slider ignore project settling" {
+    let modal=Browser{s:State{w:390.0,h:844.0,target:3.0,scroll:3.0,opening:false,leave:1.0,modal:1},c:canvas(),hits:[]}
+    modal.hits.push(Hit{action:8,area:box(0.0,0.0,390.0,844.0)})
+    modal.now=1_000_000_000u64
+    route(mut modal,4,0,1600,11200)
+    modal.now=2_000_000_000u64
+    route(mut modal,3,0,1600,3104)
+    route(mut modal,5,0,1600,3104)
+    assert modal.s.target==3.0
+    assert modal.s.modal==1
+    let sonar=Browser{s:State{w:390.0,h:844.0,target:3.0,scroll:3.0,opening:false,leave:1.0,sonar:true},c:canvas(),hits:[]}
+    sonar.now=1_000_000_000u64
+    route(mut sonar,4,0,1600,11200)
+    sonar.now=2_000_000_000u64
+    route(mut sonar,3,0,1600,3104)
+    route(mut sonar,5,0,1600,3104)
+    assert sonar.s.target==3.0
+    let slider=Browser{s:State{w:390.0,h:844.0,target:3.0,scroll:3.0,opening:false,leave:1.0},c:canvas(),hits:[]}
+    slider.hits.push(Hit{action:40,area:box(0.0,0.0,390.0,100.0)})
+    route(mut slider,4,0,1600,800)
+    route(mut slider,3,0,3200,3104)
+    route(mut slider,5,0,3200,3104)
+    assert slider.s.target==3.0
+    assert !slider.s.drag
+}
+
+test "skipping the opening by dragging stays on the hero" {
+    let app=Browser{s:State{opening:true,leave:0.0},c:canvas(),hits:[]}
+    route(mut app,4,0,1600,11200)
+    route(mut app,3,0,1600,3104)
+    route(mut app,5,0,1600,3104)
+    assert !app.s.opening
+    assert app.s.target==0.0
+    assert app.s.scroll==0.0
+    let release=Browser{s:State{opening:true,leave:0.0},c:canvas(),hits:[]}
+    route(mut release,4,0,1600,11200)
+    route(mut release,5,0,1600,3104)
+    assert !release.s.opening
+    assert release.s.target==0.0
+    assert release.s.scroll==0.0
+}
+
+test "paused and reduced drags settle without travel" {
+    let app=Browser{s:State{w:390.0,h:844.0,target:3.0,scroll:3.0,opening:false,leave:1.0,paused:true},c:canvas(),hits:[]}
+    app.now=1_000_000_000u64
+    route(mut app,4,0,6240,11200)
+    app.now=5_000_000_000u64
+    route(mut app,3,0,6240,3104)
+    route(mut app,5,0,6240,3104)
+    assert app.s.target==4.0
+    assert app.s.scroll==4.0
+    let red=Browser{s:State{w:390.0,h:844.0,target:3.0,scroll:3.0,opening:false,leave:1.0,reduced:true},c:canvas(),hits:[]}
+    red.now=1_000_000_000u64
+    route(mut red,4,0,1600,8000)
+    red.now=1_100_000_000u64
+    route(mut red,3,0,1600,6720)
+    route(mut red,5,0,1600,6720)
+    assert red.s.target==4.0
+    assert red.s.scroll==4.0
+}
+
+test "explore projects action opens the first project on page two" {
+    let app=Browser{s:State{w:1280.0,h:800.0,opening:false,leave:1.0,target:1.0,scroll:1.0,project:5u64},c:canvas(),hits:[]}
+    trigger(mut app,44)
+    assert app.s.project==0
+    assert app.s.target==2.0
+    assert !app.s.sonar
+}
+
+test "keyboard activation respects focus and modal planes" {
+    let handle=open_surface(390.0f32,844.0f32,true)
+    let h:[u32;32]=[0u32;32]
+    assert step_surface(handle,1,0,0,0,0,mut h)==1
+    assert step_surface(handle,2,17,2,8,0,mut h)==1
+    assert h[14]==8
+    assert step_surface(handle,3,7,0,13,0,mut h)==1
+    assert h[1]==64
+    assert h[14]==0
+    let controls:[Control;12]=[Control{id:0,area:Rect{},start:0,count:0};12]
+    let n=read_surface_controls(handle,mut controls)
+    assert n>0 && n<=12
+    for k in 0..n.to_u64() {assert (controls[k].flags&128)!=0}
+    assert step_surface(handle,4,17,2,9,0,mut h)==1
+    assert step_surface(handle,5,7,0,32,0,mut h)==1
+    assert h[1]==0
+    assert close_surface(handle)
+}
+
+test "a compact reading viewport idles until the app fits" {
+    let handle=open_surface(844.0f32,390.0f32,false)
+    let h:[u32;32]=[0u32;32]
+    assert step_surface(handle,1,0,0,0,0,mut h)==1
+    assert h[1]==0 && h[2]==0
+    assert step_surface(handle,2,2,0,6240,13504,mut h)==1
+    assert h[1]==4 && h[2]>1000
+    assert close_surface(handle)
+}

@@ -1,17 +1,17 @@
 # Caldera Reef in a browser
 
-The portfolio runs as Blood compiled to WebAssembly, using the official Blood 0.0.19 browser host and a WebGPU shader. This directory is an experiment. Production still serves `site/`.
+The production portfolio runs as Blood compiled to WebAssembly, using the official Blood 0.0.19 browser host and a WebGPU shader with a Canvas 2D fallback. `web/` is its source and build directory; `site/` is the Caddy-served production root.
 
 ## Open the preview
 
-Serve the contents of `dist/` over HTTPS or localhost. The prebuilt archive already contains everything needed in its `caldera-web/` directory. For example:
+Build `dist/` (below), then serve its contents over HTTPS or localhost. For example:
 
 ```sh
-cd caldera-web
+cd dist
 python3 -m http.server 8000 --bind 127.0.0.1
 ```
 
-Open `http://127.0.0.1:8000/`. Any static server that serves ES modules and `.wasm` files works. An ordinary `file://` tab blocks module and Wasm requests. Python is only an example file server.
+Open `http://127.0.0.1:8000/`. Any static server that serves ES modules and `.wasm` files works. An ordinary `file://` tab blocks module and Wasm requests.
 
 Click, tap or scroll to dive. The manta dissolves into 3,664 points that spell Raufi Musaddiq. Hover over the name to stir the lettering. Press the name to turn it back into a manta and open the project map. The manta logo in the top left replays the entrance. Tap again during the transition to skip it. Use the wheel, drag vertically or press Page Up / Page Down to move between sections. `S` opens Sonar; click a signal or use `1` through `6` to open a project. Move over the manta to disturb its points. Escape dismisses Sonar and dialogs. Click a project screenshot to enlarge it. `P` toggles motion, `R` toggles reduced motion, and dragging the reef current changes the animation phase. The app reads the browser's reduced-motion preference on startup.
 
@@ -21,11 +21,13 @@ To check which renderer is active in Chromium, look at the hidden `#status` elem
 
 ## Rebuild
 
-Install [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19) and its Clang/wasm-ld toolchain. From `web/`, run `./build.sh test`. The script checks the six upstream module hashes, stages the shared Blood files into `.build/`, runs the web package's tests, check and lint, builds a zero-import `wasm32-unknown-unknown` module and assembles `dist/`. `./build.sh` skips the tests. It requires Bash, `sha256sum`, `cp` and `cat`. There is no package manager, bundler or Node step.
+Install [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19) and its Clang/wasm-ld toolchain. From the repository root, run `./web/build.sh test`. The script checks the six upstream module hashes, stages the shared Blood files into `.build/`, runs the web package's tests, check and lint, builds a zero-import `wasm32-unknown-unknown` module optimized for size (`z`), and assembles `dist/`. `./web/build.sh` skips the tests. It requires Bash, `sha256sum`, `cp` and `cat`. There is no package manager, bundler or Node step.
 
 The source archive includes the files used by this build, in the same relative locations as the repository. The separate native desktop package has its own instructions and renderer.
 
 The separate ledger check (`web/replay/README.md` in the source archive) tests 768 combinations of duplicates, additional purchases and conflicting amounts in an independently runnable package.
+
+The production home is staged from `dist/` by `scripts/stage-blood.sh site`. Validate the build on a non-live branch first; never run the stage script on the live branch before validation. `python3 scripts/check-blood.py site` validates the staged output, and `python3 scripts/measure-blood.py web/dist` records measurements for the build.
 
 ## Architecture
 
@@ -34,7 +36,7 @@ The separate ledger check (`web/replay/README.md` in the source archive) tests 7
 - `src/paint.blood` packs the fixed-size records, linear premultiplied colors and text runs. The upstream renderer draws the runs on a transparent 2D label canvas even in WebGPU mode. The upstream host creates and updates its accessibility mirror.
 - `lettering/` samples Dela’s TrueType contours using the same Blood rasterizer as the native build. `src/signature.blood` animates the sampled letters.
 - `src/ocean.blood` sends the scene parameters, manta grid, fish, beams and particles as instances. `src/ui.wgsl`, prefixed at build time with the site's `lighting.wgsl`, implements the host's `quad_vs` and `quad_fs` entry points. It adapts the site's `principles.wgsl` projection, lighting and derivative filtering, including five animated tendrils, a three-sample offset wing shadow and anti-aliased eyespots. It uses the upstream render pass with its existing uniform, storage and clip bindings.
-- `host/*.js` are byte-for-byte copies of [anomalyco/blood v0.0.19, pkg/ui/web/js](https://github.com/anomalyco/blood/tree/v0.0.19/pkg/ui/web/js). `host.sha256` and `notices/` accompany them. The application supplies its own Blood, WGSL, static HTML/CSS and the original artwork. No custom JavaScript or JavaScript graphics bridge is included.
+- `host/*.js` are byte-for-byte copies of [anomalyco/blood v0.0.19, pkg/ui/web/js](https://github.com/anomalyco/blood/tree/v0.0.19/pkg/ui/web/js). `host.sha256` and `notices/` accompany them. The application supplies its own Blood, WGSL, static HTML/CSS and the original artwork. No custom JavaScript or JavaScript graphics bridge is included; the staged home adds no JavaScript beyond the upstream host.
 
 ## Water and lighting
 
@@ -42,6 +44,6 @@ The three images in `water/` were rendered offline from the live site's own `lig
 
 ## Scope
 
-The browser build emits drawing commands rather than uploading the standalone CPU renderer's framebuffer. The upstream host exposes one instanced pass without an image sampler, a depth attachment or arbitrary extra render passes. CSS composites the Caldera and reef plates and positions project artwork on the host’s controls. The hero uses Dela, and the other text uses the host's system font. The reef background, fish, lighting and workflow illustrations differ from production. The 3D manta uses a smaller mesh and fewer shadow samples. Canvas 2D uses graduated strips and simple shapes; there is no WebGL backend.
+The browser build emits drawing commands rather than uploading the standalone CPU renderer's framebuffer. The upstream host exposes one instanced pass without an image sampler, a depth attachment or arbitrary extra render passes. CSS composites the Caldera and reef plates and positions project artwork on the host’s controls. The hero uses Dela, and the other text uses the host's system font. The reef background, fish, lighting and workflow illustrations differ from the historical JavaScript home. The 3D manta uses a smaller mesh and fewer shadow samples. Canvas 2D uses graduated strips and simple shapes; there is no WebGL backend.
 
-This is a visual preview. The accessible mirror covers actions; it does not reproduce the live site's full text document, deep links or search indexing. The preview intentionally carries `noindex`. Browsers lacking CSS anchor positioning have a separate Links menu. Verify the actual phone, browser and GPU combinations before a production decision, particularly at high device pixel ratios. The stock host uses up to 3× pixel density and can fall back to Canvas at initialization. A runtime device loss requires reloading the page.
+The staged production home carries production metadata (title, description, canonical URL, Open Graph and Twitter tags) and a static text version with fragment links, so text and section links remain available without relying on the canvas. It uses no additional JavaScript beyond the upstream Blood host. The accessible mirror covers actions. Verify the actual phone, browser and GPU combinations before changing the renderer, particularly at high device pixel ratios. The stock host uses up to 3× pixel density and can fall back to Canvas at initialization. A runtime device loss requires reloading the page. Performance measurements describe only the recorded conditions; see `BENCHMARK.md`.
