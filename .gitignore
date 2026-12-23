@@ -1,4 +1,6 @@
-.stats.json.*
-# generated on the host by scripts/collect-stats.sh (hourly cron); never committed
-site/assets/stats.json
-scripts/__pycache__/
+# Built by web/build.sh and scripts/stage-blood.sh.
+site/index.html
+site/assets/blood-*/
+site/assets/.blood-*
+site/.index.html.*
+__pycache__/

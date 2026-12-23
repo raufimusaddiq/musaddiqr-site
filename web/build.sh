@@ -13,7 +13,7 @@ trap 'rm -rf "$stage"' EXIT
 
 mkdir -p .build .letters "$stage"/{host,art}
 rm -f .build/*.blood .letters/*.blood
-cp lettering/*.blood ../native/outline.blood .letters/
+cp lettering/*.blood .letters/
 (
   cd .letters
   if [ "${1:-}" = test ]; then
@@ -25,7 +25,6 @@ cp lettering/*.blood ../native/outline.blood .letters/
   ./sample
 )
 cp src/*.blood .build/
-for f in caldera colony soundloop reef_fallback swimming geometry wing ledger model models agents layout gallery sonar; do cp "../native/$f.blood" .build/; done
 (
   cd .build
   if [ "${1:-}" = test ]; then

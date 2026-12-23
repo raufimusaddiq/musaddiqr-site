@@ -77,7 +77,7 @@ void wing(vec2 uv) {
 }
 
 // The loop is a translucent, twisted strip. Its two arcs cross at
-// different depths. Match the parametric surface in native/soundloop.blood.
+// different depths. Match the parametric surface in web/src/soundloop.blood.
 vec3 loopPoint(float a, float v, float t, vec2 pose) {
   float x=sin(a);
   float twist=2.*a+.75*sin(2.*t)+.45*cos(a+t);

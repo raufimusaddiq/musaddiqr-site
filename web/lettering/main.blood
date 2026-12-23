@@ -1,6 +1,6 @@
 namespace reef
 
-// Sample the same Dela font packaged for the native renderer. Emit a small
+// Sample the Dela font. Emit a small
 // mask so the browser never needs the full TrueType parser or font file.
 priv fn row(mut cells:[u8],font:Font,label:str,baseline:u64) {
     let width=0.0
