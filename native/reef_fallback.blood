@@ -15,6 +15,8 @@ priv fn draw_basin(mut c:Canvas,s:State) {
     let u=std.f64.min(w,h)
     let t=s.phase*OCEAN_TAU
     let deep=if s.sonar {1.0} else {smooth(s.scroll/1.21)}
+    // The opening relief shows through until the dive settles.
+    let a=smooth(s.leave/0.94)
     // The surface light falls off continuously behind the name.
     for i in 0..72 {
         let v=i.to_f64()/72.0
@@ -22,7 +24,7 @@ priv fn draw_basin(mut c:Canvas,s:State) {
         let shaft=std.f64.exp(-88.0*(v-0.13)*(v-0.13))
         let g=(0.24+0.33*shaft+0.1*(1.0-v))*(1.0-deep)*std.f64.exp(-3.5*v)
         let rgb=reef_tone(0.012+0.04*g,0.05+g,0.092+g*1.12,1.0)
-        fill(mut c,box(0.0,y,w,h/72.0+1.0),0.0,rgb,1.0)
+        fill(mut c,box(0.0,y,w,h/72.0+1.0),0.0,rgb,a)
     }
     if deep>=1.0 {return}
     for i in 0..84 {
@@ -31,7 +33,7 @@ priv fn draw_basin(mut c:Canvas,s:State) {
         let x=w*(f-0.11-0.086*s.yaw)
         let y=h*(0.097+std.f64.sin(k*3.7+t)*0.064-s.tilt*0.03)
         let width=w*(0.03+0.12*ocean_frac(k*0.732))
-        fill(mut c,box(x,y,width,1.0+ocean_frac(k*0.7)*2.0),2.0,0xc1ffff,(1.0-deep)*0.14)
+        fill(mut c,box(x,y,width,1.0+ocean_frac(k*0.7)*2.0),2.0,0xc1ffff,(1.0-deep)*0.14*a)
     }
     for i in 0..36 {
         let k=i.to_f64()
@@ -40,7 +42,7 @@ priv fn draw_basin(mut c:Canvas,s:State) {
         let f=(i%18).to_f64()/18.0
         let x=w*(0.5+side*(0.54-0.3*f))-s.yaw*u*0.044
         let y=h*(0.45+f*0.46+0.065*std.f64.sin(k*3.9))
-        fill(mut c,box(x-r,y,2.0*r,h),r,0x031828,0.59*(1.0-deep))
+        fill(mut c,box(x-r,y,2.0*r,h),r,0x031828,0.59*(1.0-deep)*a)
     }
 }
 

@@ -72,7 +72,7 @@ priv fn ocean(mut c:Canvas,s:State) {
         if s.opening {wing_wake(mut c,s);wake_trail(mut c,s);return}
     }
     if c.backend==1 && !s.sonar && !s.opening && s.scroll<0.32 {
-        c.shapes.push(Quad{kind:18,rect:rect(box(0.0,0.0,s.w*0.68,s.h*0.223)),extra:pair(s.phase,0.0),end:pair(s.yaw,s.tilt)})
+        c.shapes.push(Quad{kind:18,rect:rect(box(0.0,0.0,s.w*0.68,s.h*0.223)),extra:pair(s.phase,smooth(s.leave/0.94)),end:pair(s.yaw,s.tilt)})
     }
     reef_current(mut c,s)
     if !s.sonar && s.scroll<1.4 {

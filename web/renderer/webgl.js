@@ -198,8 +198,11 @@ export async function renderer(back, fail, overlay) {
     surface.prepend(terrain);
     const ctx = terrain.getContext('2d');
     function drawFallback(frame, w, h, scale, targets) {
-      terrain.hidden = frame.mode !== 3;
-      if (!terrain.hidden && frame.quads.byteLength >= STRIDE) {
+      const q = frame.quads.byteLength >= STRIDE
+        ? new DataView(frame.quads.buffer, frame.quads.byteOffset, STRIDE) : null;
+      // Blood fades its reef over the relief while the dive is under way.
+      terrain.hidden = !q || !(frame.mode === 3 || frame.mode === 0 && q.getFloat32(52, true) < .94);
+      if (!terrain.hidden) {
         if (frame.caldera) {
           const { pixels, width, height } = frame.caldera;
           terrain.width = width;
@@ -207,7 +210,6 @@ export async function renderer(back, fail, overlay) {
           const data = new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.byteLength);
           ctx.putImageData(new ImageData(data, width, height), 0, 0);
         }
-        const q = new DataView(frame.quads.buffer, frame.quads.byteOffset, STRIDE);
         const phase = q.getFloat32(48, true);
         const x = q.getFloat32(64, true), y = q.getFloat32(68, true);
         const zoom = Math.max(1.024 + .012 * Math.sin(phase * Math.PI * 2), 1.001 + .078 * Math.max(Math.abs(x), Math.abs(y)));

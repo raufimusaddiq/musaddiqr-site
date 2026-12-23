@@ -232,7 +232,7 @@ fn fish(uv:vec2f,info:vec2f,ink:vec4f,extent:f32)->vec4f{
   }
   if(k==18u) {
     let q=items[v.slot];
-    return water(v.position.xy/(frame.size*frame.scale),v.info.x,bitcast<vec2f>(q.second),frame.size.x/frame.size.y);
+    return water(v.position.xy/(frame.size*frame.scale),v.info.x,bitcast<vec2f>(q.second),frame.size.x/frame.size.y)*v.info.y;
   }
   if(k==16u) {
     let fade=1.-v.uv.y;
