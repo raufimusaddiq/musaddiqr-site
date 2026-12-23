@@ -1,6 +1,6 @@
 # Caldera Reef
 
-The manta is Raufi Musaddiq’s signature. On entering the reef, light from the wings forms his name in Dela Gothic One. Selecting the name opens Sonar, where the same letter samples become a moving manta and six signals lead to real projects.
+The manta is Raufi Musaddiq’s signature. On entering the reef, light from the wings forms his name in Dela Gothic One. Selecting the name opens Sonar, where the same letter samples become a moving manta and six signals lead to real projects. Soundloop is the first project and the direct action on the reef. Richmod follows with its coffee demo.
 
 ## Motion
 
@@ -10,7 +10,7 @@ The canvas follows input directly during a vertical drag. A release can continue
 
 ## Artwork
 
-Use the shared `art/` files for screenshots, lettering, the signature and the environment. The desktop renderer also reads `art/native/` for separate reef sprites. The browser composites transparent near coral over the corresponding water view in `web/water/`. Wide, square and tall pairs must register when centered. The upper water patch, manta and floating points use the WebGL2 renderer in `web/renderer/` or the WebGPU pass in `web/src/ui.wgsl`. Preserve the Canvas 2D path.
+Draw the reef, water, ocean floor, fish, ray and Soundloop from geometry and code. Reserve `art/` for type, the portrait, sharing and other project screenshots. Generate wave heights and coral branches in Blood. The WebGL2 shaders light the reef and project the gold ribbon. Keep the simpler projections in WebGPU, Canvas 2D and the desktop app usable without scene images.
 
 ## Release review
 

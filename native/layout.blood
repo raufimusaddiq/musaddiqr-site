@@ -59,13 +59,29 @@ priv fn title(mut c:Canvas,label:str,x:f64,y:f64,w:f64,size:f64) {
     let _=fitted(mut c,label,x,y,w,size,INK,1)
 }
 
+// The navigation mark is a miniature ray drawn in the same coordinate
+// system as the rest of the reef, including the software renderers.
+priv fn ray_mark(mut c:Canvas,x:f64,y:f64,size:f64) {
+    for i in 0..31 {
+        let u=i.to_f64()/15.0-1.0
+        let a=std.f64.abs(u)
+        let dx=u*size*0.46
+        let top=y+size*(0.19*a-0.18-0.13*a*a*a)
+        let h=size*(0.41*(1.0-a)*(1.0-a)+0.045)
+        fill(mut c,box(x+dx-size*0.019,top,size*0.038,h),size*0.014,if a<0.21 {0xffddaa} else {CORAL},1.0)
+    }
+    line(mut c,x,y+size*0.14,x,y+size*0.4,size*0.048,CORAL,1.0)
+    dot(mut c,x-size*0.115,y-size*0.064,size*0.045,DEEP,1.0)
+    dot(mut c,x+size*0.115,y-size*0.064,size*0.045,DEEP,1.0)
+}
+
 priv fn header(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
     let narrow=compact(s)
     let m=std.f64.max(16.0,s.w*0.05)
     let y=std.f64.max(36.0,s.h*0.064)
     let fs=if narrow {14.0} else {16.0}
     let icon=if narrow {36.0} else {45.0}
-    picture(mut c,34,box(m-3.0,y-icon*0.58,icon,icon),1.0)
+    ray_mark(mut c,m+icon*0.5-3.0,y-icon*0.08,icon)
     hits.push(Hit {area:box(m-5.0,y-25.0,icon+6.0,50.0),action:2})
     if !narrow {
         let _=link(mut c,s,mut hits,2,"Musaddiq.",m+icon+9.0,y+5.0,23.0,INK)
@@ -128,7 +144,7 @@ priv fn hero_page(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
     let h=s.h
     let x=w*0.5
     let fs=std.f64.min(h*0.15,if small {w*0.136} else {w*0.090})
-    let sub=std.f64.min(21.0,if small {17.0} else {std.f64.max(16.0,w*0.0148)})
+    let sub=std.f64.min(21.0,if small {if h<640.0 {15.0} else {17.0}} else {std.f64.max(16.0,w*0.0148)})
     let y=h*0.5 - fs*0.28 - (if small {78.0} else {55.0})
     let zoom=1.0+smooth(s.scroll)*0.15
     save(mut c)
@@ -138,27 +154,46 @@ priv fn hero_page(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
     title(mut c,"Raufi",x,y,w*0.91,fs)
     title(mut c,"Musaddiq",x,y+fs*1.03,w*0.93,fs)
     let bottom=paragraph(mut c,"Backend engineer at DANA Indonesia. I build financial software, desktop apps and tools for coding agents.",x,y+fs*1.03+sub*2.5,std.f64.min(w*0.81,sub*18.8),sub,INK,1)
-    pill(mut c,s,mut hits,3,"Selected work     ↓",box(x-100.0,bottom+sub*0.65,200.0,50.0),CORAL)
+    pill(mut c,s,mut hits,45,"Explore Soundloop   ↓",box(x-111.0,bottom+sub*0.65,222.0,50.0),gal_dye(0))
     restore(mut c)
 }
 
 priv fn about_page(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
     let small=compact(s)
-    let a=if small {std.f64.min(154.0,s.h*0.20)} else {std.f64.min(s.w*0.30,355.0)}
-    let x=if small {s.w*0.07} else {s.w*0.51}
-    let row=if small {s.h*0.096} else {s.h*0.5-a*0.5}
-    let at=if small {x} else {s.w*0.27-a*0.5}
-    let b=box(at,row,a,a)
+    let htext="Hi, I’m Raufi."
+    let p1="I live in Yogyakarta, Indonesia. Since 2022 I’ve worked on Security and User Management at DANA. At home, I build things I want on my own desktop."
+    let p2="When software gets something wrong, can the person using it see what happened and put it right?"
+    let margin=if small {std.f64.max(24.0,s.w*0.07)} else {std.f64.max(40.0,s.w*0.05)}
+    let a=if small {std.f64.min(267.0,s.w*0.53)} else {std.f64.min(315.0,std.f64.max(240.0,std.f64.min(s.w*0.2,s.h*0.42)))}
+    let gap=std.f64.min(94.0,std.f64.max(60.0,s.w*0.045))
+    let w=if small {std.f64.min(580.0,s.w-2.0*margin)} else {std.f64.min(660.0,std.f64.min(1080.0-a-gap,s.w-2.0*margin-a-gap))}
+    let size=if small && s.h<690.0 {15.5} else if small && s.w<600.0 {17.0} else {18.0}
+    let hdesired=if small {std.f64.min(64.0,std.f64.max(40.0,s.w*0.113))} else {64.0}
+    let ha=std.f64.min(hdesired,hdesired*w/std.f64.max(1.0,measure(c,htext,hdesired,DISPLAY)))
+    let p1h=gal_para_h(mut c,p1,w,size)
+    let p2h=gal_para_h(mut c,p2,w,size)
+    let th=ha+p1h+p2h+size*3.22
+    let safe_top=std.f64.max(18.0,s.h*0.05)
+    let safe_bottom=s.h-std.f64.max(34.0,s.h*0.064)-44.0
+    let vgap=std.f64.min(30.0,std.f64.max(18.0,s.h*0.03))
+    if small {a=std.f64.min(a,std.f64.max(78.0,safe_bottom-safe_top-th-vgap))}
+    let group_h=if small {a+vgap+th} else {std.f64.max(a,th)}
+    let top=safe_top+std.f64.max(0.0,(safe_bottom-safe_top-group_h)*0.5)
+    let ax=if small {(s.w-a)*0.5} else {(s.w-(a+gap+w))*0.5}
+    let ay=if small {top} else {top+(group_h-a)*0.5}
+    let b=box(ax,ay,a,a)
     begin_clip(mut c,b,a*0.5)
     picture(mut c,19,b,1.0)
     end_clip(mut c)
-    let w=if small {s.w*0.86} else {s.w*0.42}
-    let y=if small {row+a+65.0} else {s.h*0.32}
-    let size=if small {17.0} else {std.f64.min(22.0,s.w*0.008+9.0)}
-    let _=fitted(mut c,"Hi, I’m Raufi.",x,y,w,s.w*0.071,INK,0)
-    let k=paragraph(mut c,"I live in Yogyakarta, Indonesia. Since 2022 I’ve worked on Security and User Management at DANA. At home, I build things I want on my own desktop.",x,y+size*2.5,w,size,INK,0)
-    let v=paragraph(mut c,"When software gets something wrong, can the person using it see what happened and put it right?",x,k+size,w,size,INK,0)
-    let _=link(mut c,s,mut hits,31,"Read my résumé",x,v+size*1.5,size,CORAL)
+    let x=if small {(s.w-w)*0.5} else {ax+a+gap}
+    let ty=if small {top+a+vgap} else {top+(group_h-th)*0.5}
+    let _=fitted(mut c,htext,x,ty+ha*0.75,w,hdesired,INK,0)
+    let y1=ty+ha+size*1.62
+    let _=paragraph(mut c,p1,x,y1,w,size,INK,0)
+    let y2=y1+p1h+size*0.45
+    let _=paragraph(mut c,p2,x,y2,w,size,INK,0)
+    let ly=y2+p2h+size*0.9
+    let _=link(mut c,s,mut hits,31,"Read my résumé",x,ly,size,CORAL)
 }
 
 priv fn contact_page(mut c:Canvas,s:State,mut hits:Vec<Hit>) {

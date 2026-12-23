@@ -76,6 +76,64 @@ void wing(vec2 uv) {
   gl_Position=vec4(pos,0.,1.);
 }
 
+// The loop is a translucent, twisted strip. Its two arcs cross at
+// different depths. Match the parametric surface in native/soundloop.blood.
+vec3 loopPoint(float a, float v, float t, vec2 pose) {
+  float x=sin(a);
+  float twist=2.*a+.75*sin(2.*t)+.45*cos(a+t);
+  float u=v*(.044+.19*x*x);
+  vec3 p=vec3(x+u*cos(a)*.26,.445*sin(2.*a)+u*cos(twist),.28*cos(a)+u*sin(twist));
+  p.xz=rot(-pose.x)*p.xz;
+  p.yz=rot(pose.y)*p.yz;
+  return p;
+}
+float scramble(float x) {
+  float p=fract(x*.1031);
+  p*=p+33.33;
+  return fract(p*(p+p));
+}
+void loopShape(vec2 uv) {
+  float t=uintBitsToFloat(aExtra.x);
+  float i=float(aShadow.x);
+  vec2 pose=uintBitsToFloat(aSecond);
+  vec2 center=aRect.xy+aRect.zw*.5;
+  float r=min(aRect.z,aRect.w)*.5;
+  vec2 pt;
+  vInfo=vec2(t,r*uScale);
+  if(vKind==19u) {
+    vUV=(uv-.5)*vec2(2.85,1.68);
+    pt=vUV;
+  } else if(vKind==20u) {
+    float a=tau*(floor(i*.25)+uv.x)/192.;
+    float v=(mod(i,4.)+uv.y)*.5-1.;
+    vCoord=loopPoint(a,v,t,pose);
+    vUV=vec2(a,v);
+    pt=vCoord.xy/(1.-.21*vCoord.z);
+  } else {
+    float seed=scramble(i+8.88);
+    float f=scramble(i+73.3);
+    float speed=f>.71?2.:-1.;
+    float a=tau*fract(i*.618034)+t*speed;
+    float v=(seed-.5)*2.11;
+    vec3 p=loopPoint(a,v,t,pose);
+    float dust=scramble(i+193.);
+    float twinkle=.5+.5*cos(a*5.+i*7.+t*3.);
+    float scatter=.014+.221*dust*dust*dust;
+    p+=scatter*vec3(cos(i*4.3+t),sin(i*9.2+t),sin(i*3.3+t));
+    if(i<4.) {
+      p=loopPoint(i*1.571+t*speed,1.,t,pose);
+      twinkle=1.;
+    }
+    float radius=max(2.1/vInfo.y,.009+.016*twinkle*f);
+    if(i<4.)radius=.067;
+    pt=p.xy/(1.-.21*p.z)+(uv*2.-1.)*radius;
+    vUV=uv*2.-1.;
+    vCoord=vec3(twinkle,step(i,3.),dust);
+  }
+  vec2 pos=center+r*pt*vec2(1.,-1.);
+  gl_Position=vec4(pos/uSize*vec2(2.,-2.)+vec2(-1.,1.),0.,1.);
+}
+
 void main() {
   vKind=aKindFlags.x;
   vRect=aRect; vClip=aClip;
@@ -85,9 +143,11 @@ void main() {
   int corners[6]=int[6](0,1,2,2,1,3);
   int c=corners[gl_VertexID];
   vec2 uv=vec2(c%2,c/2);
+  if(vKind>=19u && vKind<=21u){loopShape(uv);return;}
   if(vKind>=10u && vKind<=12u){wing(uv);return;}
   if(vKind==5u || vKind==7u || vKind==9u){gl_Position=vec4(2.,2.,0.,1.);return;}
   vInfo=vKind==14u ? unpackHalf2x16(aExtra.x) : uintBitsToFloat(aExtra);
+  if(vKind==13u && aShadow.x==1u)vCoord.z=1.;
   vec2 pos;
   if(vKind==17u) {
     float angle=(vInfo.x+uv.x)*vInfo.y;

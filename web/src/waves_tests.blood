@@ -1,0 +1,127 @@
+namespace reef
+
+priv fn wt_peak(out: [u8]) -> u64 {
+    let m = 0u64
+    for i in 0..4096 {
+        let d = if out[i] > 128u8 { (out[i] - 128u8).to_u64() } else { (128u8 - out[i]).to_u64() }
+        if d > m {
+            m = d
+        }
+    }
+    m
+}
+
+test "water packs calm as 128 and refuses a short destination" {
+    let w = water_new()
+    assert w.p.len() == 8192
+    let out: [u8; 4096] = [0u8; 4096]
+    assert water_bytes(w, mut out) == 4096
+    for i in 0..4096 {
+        assert out[i] == 128
+    }
+    let short: [u8; 4] = [9u8; 4]
+    assert water_bytes(w, mut short) == 4096
+    for i in 0..4 {
+        assert short[i] == 9
+    }
+}
+
+test "water bytes round signed heights around 128" {
+    let w = water_new()
+    {
+        let h = w.p.slice_mut(0, 5)
+        h[0] = 1.0f32
+        h[1] = -1.0f32
+        h[2] = 0.001f32
+        h[3] = -0.001f32
+        h[4] = 0.5f32
+    }
+    let out: [u8; 4096] = [0u8; 4096]
+    assert water_bytes(w, mut out) == 4096
+    assert out[0] == 255
+    assert out[1] == 1
+    assert out[2] == 128
+    assert out[3] == 128
+    assert out[4] == 192
+}
+
+test "a top touch propagates down the heightfield" {
+    let w = water_new()
+    let s = State { opening: false, touching: true, mx: 0.0, my: -0.5, time: 0.5, phase: 0.1 }
+    for _ in 0..240 {
+        water_step(mut w, s, 1.0 / 120.0)
+    }
+    assert w.p[64] > 0.01
+    assert w.p[24 * 128 + 64] > 0.005
+    let out: [u8; 4096] = [0u8; 4096]
+    assert water_bytes(w, mut out) == 4096
+    assert out[64] != 128
+    assert out[24 * 128 + 64] != 128
+}
+
+test "waves decay once contact ends" {
+    let w = water_new()
+    let s = State { opening: false, touching: true, mx: 0.0, my: -0.5, time: 0.5, phase: 0.1 }
+    for _ in 0..10 {
+        water_step(mut w, s, 1.0 / 120.0)
+    }
+    let early: [u8; 4096] = [0u8; 4096]
+    assert water_bytes(w, mut early) == 4096
+    let peak_early = wt_peak(early)
+    assert peak_early >= 5
+    let rest = State { opening: false, time: 1.0, phase: 0.2 }
+    for _ in 0..240 {
+        water_step(mut w, rest, 1.0 / 120.0)
+    }
+    let late: [u8; 4096] = [0u8; 4096]
+    assert water_bytes(w, mut late) == 4096
+    let peak_late = wt_peak(late)
+    assert peak_late < peak_early
+    assert peak_late <= 4
+}
+
+test "hover and low touches stir the water" {
+    let w = water_new()
+    let hover = State { opening: false, wake: 1.0, mx: -0.25, my: -0.5, time: 0.5, phase: 0.0 }
+    for _ in 0..120 {
+        water_step(mut w, hover, 1.0 / 120.0)
+    }
+    let hovered: [u8; 4096] = [0u8; 4096]
+    assert water_bytes(w, mut hovered) == 4096
+    assert wt_peak(hovered) >= 2
+    let w2 = water_new()
+    let low = State { opening: false, touching: true, mx: -0.25, my: 0.5, time: 0.5, phase: 0.0 }
+    for _ in 0..120 {
+        water_step(mut w2, low, 1.0 / 120.0)
+    }
+    let lowout: [u8; 4096] = [0u8; 4096]
+    assert water_bytes(w2, mut lowout) == 4096
+    assert wt_peak(lowout) >= 2
+}
+
+test "water holds still while paused or outside the top region" {
+    let w = water_new()
+    let live = State { opening: false, touching: true, mx: 0.1, my: -0.4, time: 0.5, phase: 0.2 }
+    for _ in 0..24 {
+        water_step(mut w, live, 1.0 / 120.0)
+    }
+    let held: [u8; 4096] = [0u8; 4096]
+    assert water_bytes(w, mut held) == 4096
+    let out: [u8; 4096] = [0u8; 4096]
+    let frozen: [State; 5] = [
+        State { opening: false, paused: true, touching: true, wake: 1.0, mx: 0.1, my: -0.4 },
+        State { opening: false, reduced: true, touching: true, wake: 1.0, mx: 0.1, my: -0.4 },
+        State { opening: true, touching: true, wake: 1.0, mx: 0.1, my: -0.4 },
+        State { opening: false, sonar: true, touching: true, wake: 1.0, mx: 0.1, my: -0.4 },
+        State { opening: false, scroll: 0.6, touching: true, wake: 1.0, mx: 0.1, my: -0.4 },
+    ]
+    for f in frozen {
+        for _ in 0..30 {
+            water_step(mut w, f, 1.0 / 60.0)
+        }
+        assert water_bytes(w, mut out) == 4096
+        for i in 0..4096 {
+            assert out[i] == held[i]
+        }
+    }
+}

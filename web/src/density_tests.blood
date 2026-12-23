@@ -94,6 +94,7 @@ test "scale_planes halves every plane geometry while keeping ink and flags" {
 
 test "scale_planes keeps ocean timing, grid dimensions and ink" {
     let c=canvas()
+    c.backend=2
     let s=State{w:390.0,h:844.0,opening:false,leave:0.7,phase:0.25,yaw:0.125,tilt:-0.25,scroll:0.2}
     ocean(mut c,s)
     let count=c.shapes.len()

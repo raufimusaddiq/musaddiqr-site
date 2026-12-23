@@ -4,7 +4,20 @@
 -import { load, renderer } from './render.js'
 +import { load } from './render.js'
 +import { renderer, projectMotion, inspectImage } from './webgl.js'
-@@ -912,0 +914,18 @@
+@@ -304 +305,5 @@
+-const keyCode = key => key === 'Enter' ? 13
++// These match the navigation key constants shared with the desktop app.
++const navigation = new Map([['Home',1073741898],['End',1073741901],
++  ['ArrowRight',1073741903],['ArrowLeft',1073741904],
++  ['ArrowDown',1073741905],['ArrowUp',1073741906]])
++const keyCode = key => navigation.get(key) || (key === 'Enter' ? 13
+@@ -307 +312 @@
+-  : 0
++  : 0)
+@@ -899 +904 @@
+-    ui = await openWindow(bytes, posFinite(surface.clientWidth), height, matchMedia('(prefers-reduced-motion: reduce)').matches)
++    ui = await openWindow(bytes, posFinite(surface.clientWidth), height, matchMedia('(prefers-reduced-motion: reduce)').matches, kind)
+@@ -912,0 +918,18 @@
 +  // Consume the latest coalesced sample on the same frame as the Blood clock.
 +  // Release is delivered synchronously with its own final position.
 +  let pendingMove = null
@@ -23,27 +36,77 @@
 +      raf = requestAnimationFrame(tick)
 +    }
 +  }
-@@ -922,0 +942 @@
+@@ -922,0 +946 @@
 +    pendingMove = null
-@@ -985,0 +1006,5 @@
+@@ -985,0 +1010,5 @@
 +      if (sendSeq === mySeq) {
 +        if (type === ev.down || type === ev.move) lastPoint = [a / 16, b / 16]
 +        projectMotion(surface, frame)
 +        inspectImage(surface, frame, width, height, lastPoint, pointer !== null)
 +      }
-@@ -996,2 +1021,2 @@
+@@ -996,2 +1025,2 @@
 -    if (frame.wakeup.kind === 'now') {
 -      raf = requestAnimationFrame(() => { raf = 0; send() })
 +    if (pendingMove || frame.wakeup.kind === 'now') {
 +      raf = requestAnimationFrame(tick)
-@@ -1018 +1043 @@
+@@ -1018 +1047 @@
 -    if (movePt && !send(ev.move, 0, movePt[0], movePt[1], now)) return false
 +    if (!captureScroll && movePt && !send(ev.move, 0, movePt[0], movePt[1], now)) return false
-@@ -1098 +1123 @@
+@@ -1098 +1127 @@
 -    setText('renderer', kind === 'WebGPU' ? 'WebGPU uses the shared WGSL shader' : 'Canvas 2D draws the shapes here')
 +    setText('renderer', kind)
-@@ -1110,0 +1136 @@
+@@ -1100,0 +1130,7 @@
++      // A short drag can end before the first animation frame. Preserve
++      // its direction and last position before Blood decides tap vs. drag.
++      if (pendingMove) {
++        const move = pendingMove
++        pendingMove = null
++        point(ev.move, move)
++      }
+@@ -1110,0 +1147 @@
 +      pendingMove = null
-@@ -1152 +1178 @@
+@@ -1149 +1186 @@
+-      if (e.isPrimary && (pointer === null || e.pointerId === pointer)) point(ev.move, e)
++      if (e.isPrimary && (pointer === null || e.pointerId === pointer)) queueMove(e)
+@@ -1152 +1189 @@
 -    listen(surface, 'pointerleave', () => { if (pointer === null) send(ev.move, 0, -16, -16) })
 +    listen(surface, 'pointerleave', () => { if (pointer === null) { pendingMove = null; send(ev.move, 0, -16, -16) } })
+@@ -1214 +1251,5 @@
+-      if (e.key === 'Escape') {
++      if (navigation.has(e.key)) {
++        e.preventDefault()
++        if (!e.repeat) send(ev.key, 0, navigation.get(e.key))
++        else syncKeyMode()
++      } else if (e.key === 'Escape') {
+--- a/host/window.js
++++ b/host/window.js
+@@ -40 +40 @@
+-export async function openWindow(bytes, width, height, reduced) {
++export async function openWindow(bytes, width, height, reduced, renderer) {
+@@ -119 +119 @@
+-  let headerPtr
++  let headerPtr, colony = null
+@@ -120,0 +121,2 @@
++    const backend = renderer === 'WebGL2' ? 2 : renderer === 'WebGPU' ? 1 : 0
++    if (!guard(() => e.select_renderer(handle, backend))) throw Error('Unsupported reef renderer')
+@@ -140,0 +143,2 @@
++    water: makePlane(1, e.read_surface_water),
++    colony: makePlane(64, e.read_surface_colony),
+@@ -258,0 +263,12 @@
++        // Reef extension: four system words for input, two for the simulated
++        // surface and the single static branch buffer. Read before memory grows.
++        const fieldSize = hv.getUint32(104, true), branchCount = hv.getUint32(108, true)
++        const handX = hv.getFloat32(112, true), handY = hv.getFloat32(116, true)
++        const strength = hv.getFloat32(120, true), mode = hv.getUint32(124, true)
++        if (fieldSize && fieldSize !== 4096 || branchCount > 8192) throw Error('Invalid reef geometry')
++        if (branchCount && !colony) {
++          const count = pull(planes.colony, branchCount)
++          if (count !== branchCount) throw Error('Incomplete coral mesh')
++          colony = viewBytes(planes.colony, count).slice()
++        }
++        const waterBytes = pull(planes.water, fieldSize)
+@@ -288 +304,3 @@
+-          abi,
++          abi, handX, handY, strength, mode,
++          water: viewBytes(planes.water, waterBytes),
++          colony: branchCount ? colony : null,

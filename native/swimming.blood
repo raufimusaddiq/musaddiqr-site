@@ -1,0 +1,30 @@
+namespace reef
+
+// A tap sends the school outward. As a hold builds, the two species
+// circle the touch point in opposite directions instead.
+priv fn swim_target(s:State,x:f64,y:f64,k:f64,side:f64) -> Box {
+    if s.reduced || s.paused {return box(x,y,0.0,0.0)}
+    let cx=(s.mx+0.5)*s.w
+    let cy=(s.my+0.5)*s.h
+    let dx=x-cx
+    let dy=y-cy
+    let span=std.f64.min(s.w,s.h)
+    let repel=1.54*std.f64.exp(-(dx*dx+dy*dy)/(span*span*0.035))
+    let orbit=span*(0.082+ocean_frac(k*0.764)*0.092)
+    let angle=k*2.39996+side*s.time*1.7
+    let pull=smooth((s.pull-0.35)/0.65)
+    let xx=x+dx*repel
+    let yy=y+dy*repel
+    let tx=cx+std.f64.cos(angle)*orbit
+    let ty=cy+std.f64.sin(angle)*orbit*0.68
+    box(xx+(tx-xx)*pull,yy+(ty-yy)*pull,0.0,0.0)
+}
+
+test "fish circle a sustained touch, with no response in reduced motion" {
+    let s=State{w:390.0,h:844.0,pull:1.0}
+    let dst=swim_target(s,40.0,258.0,2.0,-1.0)
+    assert std.f64.abs(dst.x-195.0)<80.0 && std.f64.abs(dst.y-422.0)<80.0
+    s.reduced=true
+    let still=swim_target(s,40.0,258.0,2.0,-1.0)
+    assert still.x==40.0 && still.y==258.0
+}

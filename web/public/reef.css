@@ -1,29 +1,11 @@
 @font-face { font-family: Dela; src: url(art/dela.woff2) format("woff2"); font-display: swap }
-:root {
-  color-scheme: dark;
-  --caldera: url(art/caldera-wide.webp);
-  --shelf: url(art/water-wide.webp);
-  --sea: url(art/wide-deep.webp);
-}
-@media (max-aspect-ratio: 9/10) {
-  :root {
-    --caldera: url(art/caldera-tall.webp);
-    --shelf: url(art/water-tall.webp);
-    --sea: url(art/tall-deep.webp);
-  }
-}
-@media (min-aspect-ratio: 7/10) and (max-aspect-ratio: 13/10) {
-  :root { --shelf: url(art/water-square.webp) }
-}
+:root { color-scheme: dark }
 * { box-sizing: border-box }
 body { margin: 0; overflow: hidden; background: #031925; color: #edfff8; font: 16px system-ui,sans-serif }
 #surface {
   width: 100%; height: 100vh; height: 100dvh; overflow: hidden; isolation: isolate;
   touch-action: none; user-select: none; -webkit-user-select: none;
   outline: none; background: #031925;
-}
-#surface:not(:has(:is(#access,#access-overlay) button)) {
-  background: var(--caldera) center / 100% 100% no-repeat;
 }
 :is(#access,#access-overlay) button { cursor: pointer }
 :is(#access,#access-overlay) button:focus-visible { outline: 2px solid #80efd0; outline-offset: 2px }
@@ -79,10 +61,9 @@ body { margin: 0; overflow: hidden; background: #031925; color: #edfff8; font: 1
   border-radius: 12px;
 }
 :is(#access,#access-overlay) button[data-id="0000000000000113"] { --pic: url(art/avatar.webp); border-radius: 50% }
-:is(#access,#access-overlay) button[data-id="0000000000000122"] { --pic: url(art/manta.png); border-radius: 0 }
 :is(#access,#access-overlay) button[data-id="0000000000000123"] { --pic: url(art/musaddiqr-story.jpg) }
 :is(#access,#access-overlay) button[data-id="0000000000000124"] { --pic: url(art/inbox.webp) }
-#surface:not(:has([aria-label="Back to reef"])) :is(#access,#access-overlay) button[data-id^="000000000000000"]:is([data-id$="e"],[data-id$="f"])::before,
+#surface:not(:has([aria-label="Back to reef"])) :is(#access,#access-overlay) button[data-id^="000000000000000"][data-id$="f"]::before,
 #surface:not(:has([aria-label="Back to reef"])) :is(#access,#access-overlay) button[data-id^="000000000000001"]:is([data-id$="0"],[data-id$="1"],[data-id$="2"],[data-id$="3"])::before {
   content: ""; position: absolute; top: 5px; left: 5px; width: 58px; height: 38px;
   background: var(--pic) center / cover; border-radius: 6px;
@@ -103,12 +84,10 @@ body > nav > a { display: none }
   }
   body > nav > a:focus-visible { outline: 2px solid #80efd0 }
 }
-:is(#access,#access-overlay) button[data-id="000000000000010d"] { --pic: url(art/richmod.webp) }
-:is(#access,#access-overlay) button[data-id="000000000000000e"] { --pic: url(art/richmod-thumb.webp) }
-:is(#access,#access-overlay) button[data-id="000000000000010e"] { --pic: url(art/moon.webp) }
-:is(#access,#access-overlay) button[data-id="000000000000000f"] { --pic: url(art/moon-thumb.webp) }
-:is(#access,#access-overlay) button[data-id="000000000000010f"] { --pic: url(art/chatz.webp) }
-:is(#access,#access-overlay) button[data-id="0000000000000010"] { --pic: url(art/chatz-thumb.webp) }
+:is(#access,#access-overlay) button[data-id="000000000000010e"] { --pic: url(art/richmod.webp) }
+:is(#access,#access-overlay) button[data-id="000000000000000f"] { --pic: url(art/richmod-thumb.webp) }
+:is(#access,#access-overlay) button[data-id="000000000000010f"] { --pic: url(art/moon.webp) }
+:is(#access,#access-overlay) button[data-id="0000000000000010"] { --pic: url(art/moon-thumb.webp) }
 :is(#access,#access-overlay) button[data-id="0000000000000110"] { --pic: url(art/literouter.webp) }
 :is(#access,#access-overlay) button[data-id="0000000000000011"] { --pic: url(art/literouter-thumb.webp) }
 :is(#access,#access-overlay) button[data-id="0000000000000111"] { --pic: url(art/agenticform.png) }
@@ -204,7 +183,13 @@ body > article.read nav { display: flex; flex-wrap: wrap; gap: .25rem 1.1rem; ma
 body > article.read nav a { display: inline-flex; align-items: center; min-height: 44px; padding: .25rem 0 }
 body > article.read section { margin-top: 1.1rem }
 body > article.read section section { margin-top: 1.15rem; padding-top: 1.15rem; border-top: 1px solid #ffffff1f }
-body > article.read section section h3 { margin-top: 0 }
+body > article.read #soundloop { --accent: #ffdb92 }
+body > article.read #richmod { --accent: #ffc18d }
+body > article.read #lightitup { --accent: #ffdd88 }
+body > article.read #literouter { --accent: #e2fa56 }
+body > article.read #agenticform { --accent: #77ffcd }
+body > article.read #sorot { --accent: #ff8bcc }
+body > article.read section section h3 { margin-top: 0; color: var(--accent, inherit) }
 body > article.read #map { margin-top: 1.15rem }
 body > article.read footer { margin-top: 1.4rem; padding-top: 1.4rem; border-top: 1px solid #ffffff1f }
 body > article.read #hire { padding-bottom: 1rem }
@@ -243,43 +228,6 @@ body:has(#error:not([hidden])) > #error { visibility: hidden }
   body > article.read { visibility: visible !important; opacity: 1 !important; animation: none !important }
 }
 
-/* Layered reef plates: Blood controls 768-771 render as negative-z backgrounds. */
-:root {
-  --coral: url(art/coral-wide.webp);
-  --reef-fade: .46s ease;
-}
-@media (max-aspect-ratio: 9/10) {
-  :root { --coral: url(art/coral-tall.webp) }
-}
-@media (min-aspect-ratio: 7/10) and (max-aspect-ratio: 13/10) {
-  :root { --coral: url(art/coral-square.webp) }
-}
-#back { background: transparent }
-:is(#access,#access-overlay) button[data-id^="000000000000030"] {
-  position: absolute; inset: 0; width: 100%; height: 100%;
-  margin: 0; padding: 0; opacity: 1; border: 0; border-radius: 0;
-  appearance: none; -webkit-appearance: none;
-  pointer-events: none; cursor: default;
-  background-color: transparent; background-position: center;
-  background-repeat: no-repeat; background-size: 100% 100%;
-  transform-origin: 0 0; will-change: transform;
-  transition: opacity var(--reef-fade);
-}
-:is(#access,#access-overlay) button[data-id="0000000000000300"] { background-image: var(--caldera); z-index: -1 }
-:is(#access,#access-overlay) button[data-id="0000000000000301"] { background-image: var(--shelf); z-index: -3 }
-:is(#access,#access-overlay) button[data-id="0000000000000302"] { background-image: var(--coral); z-index: -2 }
-:is(#access,#access-overlay) button[data-id="0000000000000303"] { background-image: linear-gradient(#01080fc7,#000912ae),var(--sea); z-index: -4 }
-#surface:not(:has([aria-label="Dive into the reef"])) button[data-id="0000000000000300"] { opacity: 0 }
-#surface:not(:has([aria-label="Sonar"],[aria-label="Skip to portfolio"])) button[data-id="0000000000000301"],
-#surface:not(:has([aria-label="Sonar"],[aria-label="Skip to portfolio"])) button[data-id="0000000000000302"] { opacity: 0 }
-#surface:has([aria-label="Play motion"]) :is(#access,#access-overlay) button[data-id^="000000000000030"] { transition: none; animation-play-state: paused }
-@media (prefers-reduced-motion: reduce) {
-  :is(#access,#access-overlay) button[data-id^="000000000000030"] { transition: none; animation: none; will-change: auto }
-}
-#surface:has([aria-label="Back to reef"]) button[data-id="0000000000000303"] {
-  background-image: linear-gradient(#01101adc,#000b13e0),var(--sea);
-}
-
 /* The host scales both canvases by device pixel ratio. Scale the layout
    back up with the compositor on dense phones. See density.blood. */
 @media (min-width:356px) and (max-width:560px) and (min-height:540px) and (min-resolution:2dppx) {
@@ -303,10 +251,10 @@ body:has(#error:not([hidden])) > #error { visibility: hidden }
   #surface:is(:not(:has(:is(#access,#access-overlay) button)),:has([aria-label="Dive into the reef"])) #signature h1 {
     font-size: clamp(8.5px,.8vw,12px);
   }
-  #surface :is(#access,#access-overlay) button[data-id^="00000000000001"]:not([data-id="0000000000000113"],[data-id="0000000000000122"]) {
+  #surface :is(#access,#access-overlay) button[data-id^="00000000000001"]:not([data-id="0000000000000113"]) {
     border-radius: 6px;
   }
-  #surface:not(:has([aria-label="Back to reef"])) :is(#access,#access-overlay) button[data-id^="000000000000000"]:is([data-id$="e"],[data-id$="f"])::before,
+  #surface:not(:has([aria-label="Back to reef"])) :is(#access,#access-overlay) button[data-id^="000000000000000"][data-id$="f"]::before,
   #surface:not(:has([aria-label="Back to reef"])) :is(#access,#access-overlay) button[data-id^="000000000000001"]:is([data-id$="0"],[data-id$="1"],[data-id$="2"],[data-id$="3"])::before {
     top: 2.5px;
     left: 2.5px;
@@ -325,7 +273,7 @@ body:has(#error:not([hidden])) > #error { visibility: hidden }
 
 /* The host translates each screen in page space. Keep perspective on the
    artwork itself so its hit area and the layers behind it stay stationary. */
-#surface #access button:is([data-id="000000000000010d"],[data-id="000000000000010e"],[data-id="000000000000010f"],[data-id="0000000000000110"],[data-id="0000000000000111"],[data-id="0000000000000112"]):not(:disabled) {
+#surface #access button:is([data-id="000000000000010e"],[data-id="000000000000010f"],[data-id="0000000000000110"],[data-id="0000000000000111"],[data-id="0000000000000112"]):not(:disabled) {
   background: transparent;
   --calm: calc(1 - var(--still, 0));
   --walk: clamp(-1, var(--travel, 0) * var(--calm), 1);
@@ -334,8 +282,8 @@ body:has(#error:not([hidden])) > #error { visibility: hidden }
   --turn: min(1, max(var(--walk), -1 * var(--walk)) * 1.7 + max(var(--lean), -1 * var(--lean)) * .6);
   --angle: calc(var(--walk) * (var(--spin) + var(--roll)) + var(--lean) * 6deg);
 }
-#surface #access button:is([data-id="000000000000010d"],[data-id="000000000000010e"],[data-id="000000000000010f"],[data-id="0000000000000110"],[data-id="0000000000000111"],[data-id="0000000000000112"]):not(:disabled)::before,
-#surface #access button:is([data-id="000000000000010d"],[data-id="000000000000010e"],[data-id="000000000000010f"],[data-id="0000000000000110"],[data-id="0000000000000111"],[data-id="0000000000000112"]):not(:disabled)::after {
+#surface #access button:is([data-id="000000000000010e"],[data-id="000000000000010f"],[data-id="0000000000000110"],[data-id="0000000000000111"],[data-id="0000000000000112"]):not(:disabled)::before,
+#surface #access button:is([data-id="000000000000010e"],[data-id="000000000000010f"],[data-id="0000000000000110"],[data-id="0000000000000111"],[data-id="0000000000000112"]):not(:disabled)::after {
   content: ""; position: absolute; inset: 0; width: 100%; height: 100%;
   border-radius: inherit; max-width: none; max-height: none; pointer-events: none;
   transform-origin: var(--pivot,50% 50%);
@@ -343,23 +291,22 @@ body:has(#error:not([hidden])) > #error { visibility: hidden }
     rotate3d(calc(var(--ax) + var(--tilt) * .4),var(--ay),var(--az),var(--angle));
   backface-visibility: hidden;
 }
-#surface #access button:is([data-id="000000000000010d"],[data-id="000000000000010e"],[data-id="000000000000010f"],[data-id="0000000000000110"],[data-id="0000000000000111"],[data-id="0000000000000112"]):not(:disabled)::before {
+#surface #access button:is([data-id="000000000000010e"],[data-id="000000000000010f"],[data-id="0000000000000110"],[data-id="0000000000000111"],[data-id="0000000000000112"]):not(:disabled)::before {
   background: #0a222d var(--pic) center / 100% 100% no-repeat;
   box-shadow: 0 14px 20px -16px #000c;
 }
-#surface #access button:is([data-id="000000000000010d"],[data-id="000000000000010e"],[data-id="000000000000010f"],[data-id="0000000000000110"],[data-id="0000000000000111"],[data-id="0000000000000112"]):not(:disabled)::after {
+#surface #access button:is([data-id="000000000000010e"],[data-id="000000000000010f"],[data-id="0000000000000110"],[data-id="0000000000000111"],[data-id="0000000000000112"]):not(:disabled)::after {
   background: linear-gradient(96deg,transparent 34%,#edfff814 45%,#e9fff63d 49%,transparent 63%);
   background-size: 200% 100%;
   background-position: calc(50% + var(--walk) * 60%) 0;
   opacity: calc(var(--turn) * .75);
 }
-#access button[data-id="000000000000010d"] { --ax: .14; --ay: 1; --az: .05; --spin: 48deg; --roll: -7deg; --drop: 3%; --pivot: 0% 50% }
 #access button[data-id="000000000000010e"] { --ax: 1; --ay: .18; --az: 0; --spin: -26deg; --roll: 4deg; --drop: 6%; --pivot: 50% 42% }
 #access button[data-id="000000000000010f"] { --ax: .08; --ay: 1; --az: .2; --spin: -27deg; --roll: -5deg; --drop: 5%; --pivot: 50% 50% }
 #access button[data-id="0000000000000110"] { --ax: 1; --ay: .9; --az: .05; --spin: -27deg; --roll: 3deg; --drop: 7%; --pivot: 50% 46% }
 #access button[data-id="0000000000000111"] { --ax: 1; --ay: 0; --az: 0; --spin: 32deg; --roll: 6deg; --drop: 4%; --pivot: 50% 54% }
 #access button[data-id="0000000000000112"] { --ax: .05; --ay: .55; --az: 1; --spin: -22deg; --roll: -7deg; --drop: 6%; --pivot: 50% 50% }
 @media(prefers-reduced-motion:reduce) {
-  #surface #access button:is([data-id="000000000000010d"],[data-id="000000000000010e"],[data-id="000000000000010f"],[data-id="0000000000000110"],[data-id="0000000000000111"],[data-id="0000000000000112"]):not(:disabled)::before { transform: none }
-  #surface #access button:is([data-id="000000000000010d"],[data-id="000000000000010e"],[data-id="000000000000010f"],[data-id="0000000000000110"],[data-id="0000000000000111"],[data-id="0000000000000112"]):not(:disabled)::after { display: none }
+  #surface #access button:is([data-id="000000000000010e"],[data-id="000000000000010f"],[data-id="0000000000000110"],[data-id="0000000000000111"],[data-id="0000000000000112"]):not(:disabled)::before { transform: none }
+  #surface #access button:is([data-id="000000000000010e"],[data-id="000000000000010f"],[data-id="0000000000000110"],[data-id="0000000000000111"],[data-id="0000000000000112"]):not(:disabled)::after { display: none }
 }

@@ -1,4 +1,4 @@
-// Shared by every pass. The 44-float layout is filled by ocean.js and scripts/og/og.html.
+// Shared by the WebGPU scene and manta passes.
 struct State {
   phase:f32, progress:f32, yaw:f32, tilt:f32,
   stirred:f32, pad0:f32, pad1:f32, aspect:f32,

@@ -17,6 +17,9 @@ priv struct State {
     reduced: bool = false
     modal: u64 = 0
     project: u64 = 0
+    loop_turn: f64 = 0.0
+    loop_pitch: f64 = 0.0
+    turning: bool = false
     path: u64 = 0
     broken: bool = false
     elapsed: f64 = 0.0
@@ -143,6 +146,8 @@ priv fn seek_tide(mut s:State,hits:Vec<Hit>,x:f64) {
     }
 }
 
+priv fn loop_open(s:State) -> bool {s.modal==1 && s.project==0}
+
 pub fn pointer(mut s: State, x: f64, y: f64) {
     let nx = if s.w > 0.0 {
         mdl_clamp(x / s.w - 0.5, -0.5, 0.5)
@@ -153,6 +158,10 @@ pub fn pointer(mut s: State, x: f64, y: f64) {
         mdl_clamp(y / s.h - 0.5, -0.5, 0.5)
     } else {
         0.0
+    }
+    if s.turning {
+        s.loop_turn+=(nx-s.mx)*5.4
+        s.loop_pitch=mdl_clamp(s.loop_pitch+(ny-s.my)*2.1,-0.86,0.86)
     }
     if s.drag {
         if s.scrub_width>0.0 {
@@ -172,6 +181,15 @@ pub fn step(mut s: State, dt: f64) {
         dt
     } else {
         0.0
+    }
+    if loop_open(s) {
+        if !s.paused && !s.reduced {
+            s.phase=mdl_wrap(s.phase+d/35.0)
+            let k=1.0-std.f64.exp(-7.0*d)
+            s.yaw+=(s.mx-s.yaw)*k
+            s.tilt+=(s.my-s.tilt)*k
+        }
+        return
     }
     if s.reduced && s.opening {
         s.opening = false
@@ -259,6 +277,7 @@ pub fn action(mut s: State, id: u64) {
     } else if id == 8 {
         s.modal = 3
     } else if id == 9 {
+        s.turning=false
         if s.modal != 0 {
             s.modal = 0
         } else {
@@ -273,7 +292,7 @@ pub fn action(mut s: State, id: u64) {
         s.coffee = 1
     } else if id == 13 {
         s.coffee = 2
-    } else if id == 44 {
+    } else if id == 44 || id == 45 {
         s.sonar = false
         s.project = 0
         mdl_go(mut s, 2.0)
@@ -418,11 +437,11 @@ pub fn address(s: State, id: u64) -> str {
     } else if id == 33 {
         "mailto:raufi@musaddiqr.com"
     } else if id == 34 {
-        "https://github.com/raufimusaddiq/richmod"
+        "https://github.com/raufimusaddiq/soundloop"
     } else if id == 35 {
-        "https://github.com/raufimusaddiq/lightitup"
+        "https://github.com/raufimusaddiq/richmod"
     } else if id == 36 {
-        "https://github.com/raufimusaddiq/chatz"
+        "https://github.com/raufimusaddiq/lightitup"
     } else if id == 37 {
         "https://github.com/raufimusaddiq/literouter"
     } else if id == 38 {

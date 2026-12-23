@@ -51,6 +51,7 @@ priv fn current_lights(mut c:Canvas,s:State) {
     // Six soft beams drifting across the top edge. Each is one kind-16 quad:
     // extra.x is the normalized horizontal sway; fill alpha is the strength.
     for i in 0..6 {
+        if c.backend==0 {break}
         let k=i.to_f64()
         let sway:f64=0.038*std.f64.sin(t+k*1.17)
         let x:f64=s.w*(0.05+0.155*k+0.022*std.f64.sin(t*0.63+k*1.9)-0.04*s.yaw)

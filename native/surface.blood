@@ -7,26 +7,12 @@ priv struct Session {
 }
 
 priv fn texture_file(i:u64) -> str {
-    if i==0 {return "caldera-wide.webp"}
-    if i==1 {return "caldera-tall.webp"}
-    if i==3 {return "native/wide-day.webp"}
-    if i==4 {return "native/tall-day.webp"}
-    if i==5 {return "wide-deep.webp"}
-    if i==6 {return "tall-deep.webp"}
-    if i==7 {return "native/fan.webp"}
-    if i==8 {return "native/staghorn.webp"}
-    if i==9 {return "native/garden.webp"}
-    if i==10 {return "native/ledge.webp"}
-    if i==11 {return "native/anthias.webp"}
-    if i==12 {return "native/butterfly.webp"}
-    if i==13 {return "richmod.webp"}
-    if i==14 {return "moon.webp"}
-    if i==15 {return "chatz.webp"}
+    if i==14 {return "richmod.webp"}
+    if i==15 {return "moon.webp"}
     if i==16 {return "literouter.webp"}
     if i==17 {return "agenticform.png"}
     if i==18 {return "sorot.webp"}
     if i==19 {return "avatar.webp"}
-    if i==34 {return "manta.png"}
     if i==35 {return "musaddiqr-story.jpg"}
     if i==36 {return "inbox.webp"}
     if i==37 {return "display.ttf"}
@@ -39,7 +25,7 @@ priv fn load_texture(mut c:Canvas,i:u64,bytes:[u8]) -> bool {
     if i>=37 {
         let .Some(font)=load_font(bytes,if i==37 {128} else {64}) else {return false}
         c.fonts.push(move font)
-    } else if i==2 || (i>=20 && i<=33) {
+    } else if texture_file(i).is_empty() {
         c.images.push(Bitmap{w:0,h:0,levels:[]})
     } else {
         let im=image.decode(bytes,image.Caps{max_pixels:4000000}) ?? {return false}
@@ -50,7 +36,7 @@ priv fn load_texture(mut c:Canvas,i:u64,bytes:[u8]) -> bool {
             let a=std.bytes.load_u32_le(im.pixels,j*4)
             px.push((a & 0xff00ff00) | ((a & 255)<<16) | ((a>>16)&255))
         }
-        c.images.push(bitmap(w,h,move px,i))
+        c.images.push(bitmap(w,h,move px))
     }
     true
 }
@@ -140,10 +126,11 @@ pub fn reef_event(handle:u64,kind:u32,a:f64,b:f64) -> u32 {
             pointer(mut item.s,a,b)
             id=hit(item.hits,a,b)
             item.s.touching=item.s.sonar && id==0
+            item.s.turning=loop_open(item.s) && id==0
             if id==40 {seek_tide(mut item.s,item.hits,a)}
         }
         4 => id=key(mut item.s,a.to_i32_sat())
-        5 => {item.s.drag=false;item.s.touching=false}
+        5 => {item.s.drag=false;item.s.touching=false;item.s.turning=false}
         6 => id=std.f64.max(0.0,std.f64.min(a,100.0)).to_u64()
         7 => {
             if a>=320.0 && b>=380.0 && a<=4096.0 && b<=4096.0 {
@@ -171,7 +158,7 @@ pub fn reef_frame(handle:u64,dt:f64,aligned:u32,mut out:[u8]) -> u32 {
         std.hot.box_put(handle,move session)
         return 0
     }
-    if session.s.modal==0 {step(mut session.s,dt)} else {session.s.toast=std.f64.max(0.0,session.s.toast-dt)}
+    if session.s.modal==0 || loop_open(session.s) {step(mut session.s,dt)} else {session.s.toast=std.f64.max(0.0,session.s.toast-dt)}
     draw(mut session.c,session.s,mut session.hits)
     let px=session.c.buf.view_of()
     for y in 0..h {

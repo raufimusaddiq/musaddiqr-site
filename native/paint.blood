@@ -29,10 +29,10 @@ priv fn shrink(src:Level) -> Level {
     Level{w,h,px:move px}
 }
 
-priv fn bitmap(first:u64,second:u64,move px:Vec<u32>,id:u64) -> Bitmap {
+priv fn bitmap(first:u64,second:u64,move px:Vec<u32>) -> Bitmap {
     let levels:Vec<Level>=[]
     levels.push(Level{w:first,h:second,px:move px})
-    let count:u64=if id<7 {1} else {5}
+    let count:u64=5
     while levels.len()<count {
         let index=levels.len()-1
         if levels[index].w<12 || levels[index].h<12 {break}
@@ -47,12 +47,13 @@ priv struct Canvas {
     tx: Transform
     stack: Vec<Transform>
     buf: Vec<u32>
+    colony: Vec<Branch>
     images: Vec<Bitmap>
     fonts: Vec<Font>
 }
 
 priv fn canvas(w:u64,h:u64) -> Canvas {
-    Canvas { w,h,tx:Transform { clip:box(0.0,0.0,w.to_f64(),h.to_f64()) },stack:Vec.with_capacity<Transform>(12),buf:Vec.filled<u32>(w*h,0),images:[],fonts:[] }
+    Canvas { w,h,colony:colony(),tx:Transform { clip:box(0.0,0.0,w.to_f64(),h.to_f64()) },stack:Vec.with_capacity<Transform>(12),buf:Vec.filled<u32>(w*h,0),images:[],fonts:[] }
 }
 
 priv fn resize(mut c:Canvas,w:u64,h:u64) {
@@ -178,8 +179,8 @@ priv fn line(mut c:Canvas,x:f64,y:f64,xx:f64,yy:f64,weight:f64,rgb:u32,alpha:f64
     }
 }
 
-priv fn image_w(c:Canvas,id:u64) -> f64 { c.images[id].w.to_f64() }
-priv fn image_h(c:Canvas,id:u64) -> f64 { c.images[id].h.to_f64() }
+priv fn image_w(c:Canvas,id:u64) -> f64 { if id==13 {16.0} else {c.images[id].w.to_f64()} }
+priv fn image_h(c:Canvas,id:u64) -> f64 { if id==13 {9.0} else {c.images[id].h.to_f64()} }
 
 @inline(always) @overflow(wrap)
 priv fn bilerp(a:u32,b:u32,f:u32) -> u32 {
@@ -238,46 +239,6 @@ priv fn blit(mut dst:[u32],pitch:u64,src:Level,t:Transform,b:Box,opacity:f64) {
     }
 }
 
-@derive(Copy)
-priv struct SpanSample {
-    left:u64 = 0
-    right:u64 = 0
-    frac:u32 = 0
-}
-
-priv fn planar(mut dst:[u32],pitch:u64,src:Level,b:Box,alpha:u32,rect:Box) {
-    let x0=rect.x.to_u64()
-    let x1=std.num.min(pitch,(rect.x+rect.w).to_u64())
-    let y0=rect.y.to_u64()
-    let y1=std.num.min(dst.len()/pitch,(rect.y+rect.h).to_u64())
-    if x1<=x0 || y1<=y0 {return}
-    let fx=src.w.to_f64()/b.w
-    let fy=src.h.to_f64()/b.h
-    let pixels=src.px.view_of()
-    provide {std.mem.Arena} {
-        let axis=std.slice.new(x1-x0,SpanSample{})
-        for x in x0..x1 {
-            let sx=std.f64.max(0.0,std.f64.min(src.w.to_f64()-1.0,(x.to_f64()+0.5-b.x)*fx-0.5))
-            let left=sx.to_u64()
-            axis[x-x0]=SpanSample{left,right:std.num.min(left+1,src.w-1),frac:((sx-left.to_f64())*256.0).to_u32()}
-        }
-        for y in y0..y1 {
-            let sy=std.f64.max(0.0,std.f64.min(src.h.to_f64()-1.0,(y.to_f64()+0.5-b.y)*fy-0.5))
-            let top=sy.to_u64()
-            let f=((sy-top.to_f64())*256.0).to_u32()
-            let i=top*src.w
-            let j=std.num.min(top+1,src.h-1)*src.w
-            let row=y*pitch+x0
-            for x in 0..axis.len() {
-                let point=axis[x]
-                let a=bilerp(pixels[i+point.left],pixels[i+point.right],point.frac)
-                let btm=bilerp(pixels[j+point.left],pixels[j+point.right],point.frac)
-                let q=bilerp(a,btm,f)
-                if alpha>=255 {dst[row+x]=q} else {dst[row+x]=fade(dst[row+x],q,alpha)}
-            }
-        }
-    }
-}
 priv fn picture(mut c:Canvas,id:u64,b:Box,opacity:f64) {
     if b.w<=0.0 || b.h<=0.0 || opacity<=0.0 {return}
     let span=bounds(c.tx,b)
@@ -287,11 +248,7 @@ priv fn picture(mut c:Canvas,id:u64,b:Box,opacity:f64) {
     }
     let count=c.buf.len()
     let dst=c.buf.slice_mut(0,count)
-    if id<=6 && c.tx.xy==0.0 && c.tx.yx==0.0 && c.tx.xx>0.0 && c.tx.yy>0.0 {
-        planar(mut dst,c.w,c.images[id].levels[level],span,(clamp01(opacity)*255.0).to_u32(),intersect(span,c.tx.clip))
-    } else {
-        blit(mut dst,c.w,c.images[id].levels[level],c.tx,b,opacity)
-    }
+    blit(mut dst,c.w,c.images[id].levels[level],c.tx,b,opacity)
 }
 priv fn crop_image(mut c:Canvas,id:u64,b:Box,opacity:f64) {
     let k=std.f64.max(b.w/image_w(c,id),b.h/image_h(c,id))
@@ -337,4 +294,8 @@ priv fn gal_shot(mut c:Canvas, id: u64, b: Box, alpha: f64, radius: f64) {
     begin_clip(mut c, b, radius)
     picture(mut c, id, b, alpha)
     end_clip(mut c)
+}
+
+priv fn loop_mesh(mut c:Canvas,b:Box,cx:f64,cy:f64,r:f64,t:f64,yaw:f64,pitch:f64,alpha:f64) {
+    loop_wire(mut c,cx,cy,r,t,yaw,pitch,alpha)
 }

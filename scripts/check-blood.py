@@ -432,7 +432,8 @@ def check_host_files(root, base_path, errors):
             if extra:
                 errors.append(f"unexpected host JS files: {', '.join(extra)}")
 
-    for rel, kind in (("surface.wasm", "wasm"), ("host/ui.wgsl", "wgsl"), ("host/reef.vert","glsl"), ("host/reef.frag","glsl")):
+    for rel, kind in (("surface.wasm", "wasm"), ("host/ui.wgsl", "wgsl"), ("host/reef.vert","glsl"), ("host/reef.frag","glsl"),
+                      ("host/basin.frag","glsl"), ("host/coral.vert","glsl"), ("host/coral.frag","glsl")):
         target = (base_dir / rel).resolve()
         if not target.is_relative_to(root) or not target.is_file():
             errors.append(f"missing runtime file: {base_path}{rel}")

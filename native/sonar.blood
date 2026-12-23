@@ -128,7 +128,7 @@ priv fn constellation(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
         let th=tw*image_h(c,id)/image_w(c,id)
         let b=box(cx-tw*0.5,cy-th*0.5,tw,th)
         line(mut c,near_x,near_y,cx,cy,1.0,gal_dye(nearest),0.61)
-        gal_shot(mut c,id,b,1.0,12.0)
+        gallery_visual(mut c,s,id,b,1.0,12.0)
     }
     pill(mut c,s,mut hits,42,"Back to reef",box(w*0.5-82.0,h-69.0,164.0,44.0),AQUA)
 }

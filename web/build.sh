@@ -24,7 +24,7 @@ cp lettering/*.blood ../native/outline.blood .letters/
   ./sample
 )
 cp src/*.blood .build/
-for f in geometry wing ledger model models agents layout gallery sonar; do cp "../native/$f.blood" .build/; done
+for f in colony soundloop reef_fallback swimming geometry wing ledger model models agents layout gallery sonar; do cp "../native/$f.blood" .build/; done
 (
   cd .build
   if [ "${1:-}" = test ]; then
@@ -37,12 +37,13 @@ for f in geometry wing ledger model models agents layout gallery sonar; do cp ".
 cp host/*.js "$stage/host/"
 (cd "$stage" && sha256sum -c ../host.sha256)
 patch --batch --fuzz=0 -s -d "$stage" -p1 < renderer/host.patch
-cp renderer/{webgl.js,reef.vert,reef.frag} "$stage/host/"
+cp renderer/{webgl.js,reef.vert,reef.frag,coral.vert,coral.frag,basin.frag} "$stage/host/"
 chmod 0755 "$stage"
 cp -R notices "$stage/notices"
 cp public/* "$stage/"
-cp ../art/*.{png,webp,woff2,jpg} ../art/Dela-OFL.txt ../site/assets/manta-180.png "$stage/art/"
-cp water/*.webp thumbs/*.webp ../art/native/{anthias,butterfly}.webp "$stage/art/"
+cp ../art/{agenticform.png,avatar.webp,inbox.webp,literouter.webp,moon.webp,richmod.webp,sorot.webp} "$stage/art/"
+cp ../art/{musaddiqr-story.jpg,dela.woff2,Dela-OFL.txt} ../site/assets/manta-180.png "$stage/art/"
+cp thumbs/*.webp "$stage/art/"
 cat src/lighting.wgsl src/ui.wgsl >"$stage/host/ui.wgsl"
 
 if [ -e dist ] || [ -L dist ]; then

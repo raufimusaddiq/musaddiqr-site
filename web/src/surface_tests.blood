@@ -10,7 +10,7 @@ test "ui.web ABI 2 plane sizes and linear color" {
     assert color(c,0xff0000,1.0)==0x3c00000000003c00
 }
 
-test "the unmodified host can read a frame and close it" {
+test "the WebGL2 host can read a frame and close it" {
     let handle=open_surface(1280.0f32,800.0f32,false)
     assert handle!=0
     let h:[u32;32]=[0u32;32]
@@ -19,11 +19,11 @@ test "the unmodified host can read a frame and close it" {
     assert h[1]==4
     assert h[2]>1000
     assert h[5]==1
-    assert h[11]==2
-    let controls:[Control;2]=[Control{id:0,area:Rect{},start:0,count:0};2]
-    assert read_surface_controls(handle,mut controls)==2
-    assert controls[0].id==768 && controls[1].id==1
-    assert controls[1].area.w==1280.0f32
+    assert h[11]==1
+    let controls:[Control;1]=[Control{id:0,area:Rect{},start:0,count:0};1]
+    assert read_surface_controls(handle,mut controls)==1
+    assert controls[0].id==1
+    assert controls[0].area.w==1280.0f32
     let q:[Quad;1]=[Quad{kind:123};1]
     assert read_surface_quads(handle,mut q)==h[2]
     assert q[0].kind==123
@@ -41,7 +41,7 @@ test "pointer release, pause, keyboard sonar, select project, reduced motion" {
     assert step_surface(handle,13,7,0,112,0,mut h)==1
     assert h[1]==0
     assert step_surface(handle,14,7,0,115,0,mut h)==1
-    assert h[11]==8
+    assert h[11]==7
     assert h[2]>=1664
     assert step_surface(handle,15,7,0,49,0,mut h)==1
     assert h[1]==4
@@ -357,4 +357,80 @@ test "moving sideways through the Caldera does not enter the site" {
     assert app.s.opening
     assert !app.down && !app.s.touching
     assert app.s.wake>0.0
+}
+
+test "the web renderer reads the live height field and one stable branch buffer" {
+    let handle=open_surface(1280.0f32,800.0f32,true)
+    let h:[u32;32]=[0u32;32]
+    assert select_renderer(handle, 3)==0
+    assert select_renderer(handle, 2)==1
+    assert step_surface(handle,1,0,0,0,0,mut h)==1
+    assert h[26]==4096 && h[27]>=650 && h[27]<=1400
+    let water:[u8;4096]=[0u8;4096]
+    assert read_surface_water(handle,mut water)==4096
+    assert water[13]==128
+    let branches=Vec.with_capacity<Branch>(1)
+    let empty=branches.slice_mut(0,0)
+    assert read_surface_colony(handle,mut empty)==h[27]
+    assert select_renderer(handle, 0)==1
+    assert step_surface(handle,2,0,0,0,0,mut h)==1
+    assert h[26]==0 && h[27]==0
+    assert close_surface(handle)
+    assert read_surface_water(handle,mut water)==0
+}
+
+test "the featured project is Soundloop and the Richmod coffee demo stays second" {
+    let app=Browser{c:canvas(),s:State{opening:false,leave:1.0,reduced:true},hits:[]}
+    render(mut app)
+    let featured=false
+    for h in app.hits {if h.action==45 {featured=true}}
+    assert featured
+    trigger(mut app,45)
+    step(mut app.s,0.0)
+    render(mut app)
+    assert app.s.scroll==2.0 && app.s.project==0
+    assert gal_name(0)=="Soundloop"
+    assert address(app.s,34)=="https://github.com/raufimusaddiq/soundloop"
+    for h in app.hits {assert h.action!=11 && h.action!=41}
+    trigger(mut app,15)
+    step(mut app.s,0.0)
+    render(mut app)
+    assert app.s.scroll==3.0 && app.s.project==1
+    let coffee=false
+    for h in app.hits {if h.action==11 {coffee=true}}
+    assert coffee
+}
+
+test "Soundloop drag turns the model, keeps its chapter and respects reduced motion" {
+    let app=Browser{s:State{w:390.0,h:844.0,target:2.0,scroll:2.0,opening:false,leave:1.0,modal:1},c:canvas(),hits:[]}
+    route(mut app,4,0,2400,6100)
+    route(mut app,3,0,4000,6720)
+    route(mut app,5,0,4000,6720)
+    assert !app.s.turning
+    assert app.s.loop_turn>1.0 && app.s.loop_pitch>0.06
+    assert app.s.modal==1 && app.s.target==2.0
+    app.s.reduced=true
+    let still=app.s.phase
+    step(mut app.s,0.05)
+    assert app.s.phase==still
+    trigger(mut app,9)
+    assert app.s.modal==0
+}
+
+test "compact viewports have room beneath project actions and the About copy" {
+    let app=Browser{s:State{w:356.0,h:540.0,reduced:true,opening:false,leave:1.0},c:canvas(),hits:[]}
+    for id in [14u64,15u64,5u64] {
+        trigger(mut app,id)
+        step(mut app.s,0.0)
+        render(mut app)
+        let target=if id==15 {11u64} else if id==5 {31u64} else {34u64}
+        let found=false
+        for h in app.hits {
+            if h.action==target {
+                assert h.area.y>0.0 && h.area.y+h.area.h<=540.0
+                found=true
+            }
+        }
+        assert found
+    }
 }

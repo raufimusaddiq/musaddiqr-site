@@ -2,9 +2,9 @@ namespace reef
 
 priv fn gal_name(i: u64) -> str {
     match i {
-        0 => "Richmod"
-        1 => "LightItUp"
-        2 => "Chatz"
+        0 => "Soundloop"
+        1 => "Richmod"
+        2 => "LightItUp"
         3 => "LiteRouter"
         4 => "Agenticform"
         _ => "Sorot"
@@ -13,9 +13,9 @@ priv fn gal_name(i: u64) -> str {
 
 priv fn gal_dye(i: u64) -> u32 {
     match i {
-        0 => 0xffc18d
-        1 => 0xffdd88
-        2 => 0x70c7ff
+        0 => 0xffdb92
+        1 => 0xffc18d
+        2 => 0xffdd88
         3 => 0xe2fa56
         4 => 0x77ffcd
         _ => 0xff8bcc
@@ -24,9 +24,9 @@ priv fn gal_dye(i: u64) -> u32 {
 
 priv fn gal_body(i: u64) -> str {
     match i {
-        0 => "A household ledger that reads email, Telegram messages and documents. When it can't decide where an expense belongs, it asks the family. Go code owns the balance."
-        1 => "A Rust widget engine for the Windows desktop. Direct2D handles text and controls while wgpu renders the moon, right down to the shadows inside its craters."
-        2 => "A native Rust inbox for five messaging services. One connection can fail while the others keep syncing. This development build still shows the working name, ChatMux."
+        0 => "A programmable recording studio for agents. Write a score in PsychoScript, build instruments and effects, then mix and export the track. Every version stays editable."
+        1 => "A household ledger that reads email, Telegram messages and documents. When it can't decide where an expense belongs, it asks the family. Go code owns the balance."
+        2 => "A Rust widget engine for the Windows desktop. Direct2D handles text and controls while wgpu renders the moon, right down to the shadows inside its craters."
         3 => "A coding tool points at one endpoint. Behind it, LiteRouter translates requests, tracks quotas and switches providers when one fails. A maintained fork of 9Router running on Bun."
         4 => "One interface for running coding agents locally or on another machine. The caller chooses the job. Agenticform streams the events, handles permission requests and returns the result."
         _ => "A local video editor built for Indonesian speech. It finds promising moments in a long recording, follows the speaker and fits the words to a vertical clip."
@@ -154,9 +154,9 @@ priv fn gal_viewer(mut c:Canvas, s: State, mut hits: Vec<Hit>, img_id: u64, capt
     let fit = gal_fit(mut c, img_id, maxw, maxh)
     let cx = s.w * 0.5
     let cy = top + maxh * 0.5
-    let ib = box(cx + fit.x, cy + fit.y, fit.w, fit.h)
-    gal_shot(mut c, img_id, ib, 1.0, 14.0)
-    text(mut c, caption, cx, s.h - (if is_c { 26.0 } else { 34.0 }), if is_c { 14.0 } else { 16.0 }, BOLD, 0xedfff8, 0.9, 1)
+    let ib = if img_id==13 && is_c {box(cx+fit.x,cy-fit.w*0.5,fit.w,fit.w)} else {box(cx + fit.x, cy + fit.y, fit.w, fit.h)}
+    gallery_visual(mut c, s, img_id, ib, 1.0, 14.0)
+    text(mut c, if img_id==13 {"Drag to rotate"} else {caption}, cx, s.h - (if is_c { 26.0 } else { 34.0 }), if is_c { 14.0 } else { 16.0 }, BOLD, 0xedfff8, 0.9, 1)
     let close_x = s.w - (if is_c { 14.0 } else { 24.0 }) - 44.0
     let close_y = if is_c { 8.0 } else { 14.0 }
     gal_close(mut c, mut hits, close_x, close_y, accent)
@@ -324,17 +324,18 @@ priv fn project_page(mut c:Canvas, s: State, mut hits: Vec<Hit>, index: u64) {
     let text_shift = if is_c { enter * 24.0 - exit * 16.0 } else { enter * 52.0 - exit * 34.0 }
     if is_c {
         let title_size = std.f64.min(56.0, std.f64.max(32.0, w * 0.08))
-        let body_size = std.f64.min(22.0, std.f64.max(17.0, w * 0.025))
+        let body_size = if h<650.0 {15.5} else {std.f64.min(22.0, std.f64.max(17.0, w * 0.025))}
         let text_w = std.f64.min(cw, 620.0)
         let text_x = (w - text_w) * 0.5
-        let fit = gal_fit(mut c, img_id, std.f64.min(cw, 760.0), h * 0.36)
         let title_line = title_size * 1.04
         let copy_first = title_line + body_size * 1.55 + body_size * 0.82
         let copy_adv = gal_para_h(mut c, copy, text_w, body_size)
         let links_base_rel = copy_first + copy_adv + body_size * 0.95
-        let tail = if index == 0u64 { body_size * 0.9 + 46.0 } else { body_size * 0.35 }
+        let tail = if index == 1u64 { body_size * 0.9 + 46.0 } else { body_size * 0.35 }
         let text_h = links_base_rel + tail
         let gap = if h < 640.0 { 20.0 } else { 30.0 }
+        let available = std.f64.max(80.0,h-98.0-gap-text_h)
+        let fit = gal_fit(mut c,img_id,std.f64.min(cw,760.0),std.f64.min(available,h*0.36))
         let total_h = fit.h + gap + text_h
         let top = std.f64.max(78.0, h * 0.54 - total_h * 0.5)
         let img_cx = w * 0.5
@@ -347,7 +348,7 @@ priv fn project_page(mut c:Canvas, s: State, mut hits: Vec<Hit>, index: u64) {
         rotate(mut c, tilt)
         scale(mut c, sx, sy)
         translate(mut c, -img_cx, -img_cy)
-        gal_shot(mut c, img_id, img_b, alpha, 12.0)
+        gallery_visual(mut c, s, img_id, img_b, alpha, 12.0)
         restore(mut c)
         gal_hit(mut hits, draw_cx - img_b.w * sx * 0.5, draw_cy - img_b.h * sy * 0.5, img_b.w * sx, img_b.h * sy, 10u64)
         let ty = top + fit.h + gap
@@ -355,7 +356,7 @@ priv fn project_page(mut c:Canvas, s: State, mut hits: Vec<Hit>, index: u64) {
         let next_y = paragraph(mut c, copy, text_x, ty + text_shift + copy_first, text_w, body_size, 0xedfff8, 0)
         let link_y = next_y + body_size * 0.95
         let gw = link(mut c, s, mut hits, 34u64 + index, "GitHub", text_x, link_y, body_size, 0xedfff8)
-        if index == 0u64 {
+        if index == 1u64 {
             let _ = link(mut c, s, mut hits, 41u64, "Review screen", text_x + gw + 22.0, link_y, body_size, 0xedfff8)
             let btn_y = link_y + body_size * 0.9
             let btn_w = std.f64.min(text_w, std.f64.max(180.0, measure(c, "Try the coffee demo", 16.0, BOLD) + 52.0))
@@ -374,7 +375,7 @@ priv fn project_page(mut c:Canvas, s: State, mut hits: Vec<Hit>, index: u64) {
         let copy_first = title_line + body_size * 1.6 + body_size * 0.82
         let copy_adv = gal_para_h(mut c, copy, text_w, body_size)
         let links_base_rel = copy_first + copy_adv + body_size * 0.95
-        let tail = if index == 0u64 { body_size * 0.9 + 46.0 } else { body_size * 0.35 }
+        let tail = if index == 1u64 { body_size * 0.9 + 46.0 } else { body_size * 0.35 }
         let text_h = links_base_rel + tail
         let text_top = cy - text_h * 0.5 + text_shift
         let fit = gal_fit(mut c, img_id, img_maxw, h * 0.70)
@@ -388,14 +389,14 @@ priv fn project_page(mut c:Canvas, s: State, mut hits: Vec<Hit>, index: u64) {
         rotate(mut c, tilt)
         scale(mut c, sx, sy)
         translate(mut c, -img_cx, -img_cy)
-        gal_shot(mut c, img_id, img_b, alpha, 12.0)
+        gallery_visual(mut c, s, img_id, img_b, alpha, 12.0)
         restore(mut c)
         gal_hit(mut hits, draw_cx - img_b.w * sx * 0.5, draw_cy - img_b.h * sy * 0.5, img_b.w * sx, img_b.h * sy, 10u64)
         let _ = fitted(mut c, title, text_x, text_top + title_line * 0.78, text_w, title_size, dye, 0)
         let next_y = paragraph(mut c, copy, text_x, text_top + copy_first, text_w, body_size, 0xedfff8, 0)
         let link_y = next_y + body_size * 0.95
         let gw = link(mut c, s, mut hits, 34u64 + index, "GitHub", text_x, link_y, body_size, 0xedfff8)
-        if index == 0u64 {
+        if index == 1u64 {
             let _ = link(mut c, s, mut hits, 41u64, "Review screen", text_x + gw + 22.0, link_y, body_size, 0xedfff8)
             let btn_y = link_y + body_size * 0.9
             let btn_w = std.f64.min(text_w, std.f64.max(180.0, measure(c, "Try the coffee demo", 16.0, BOLD) + 52.0))
@@ -436,11 +437,11 @@ priv fn project_nav(mut c:Canvas, s: State, mut hits: Vec<Hit>) {
         let iw = if active && show_label { active_w } else { base_w }
         let iy = ny + pad
         let ib = box(x, iy, iw, item_h)
-        let bg = if active { 0xff906c } else { 0x17343c }
+        let bg = if active { gal_dye(i) } else { 0x17343c }
         fill(mut c, ib, 10.0, bg, 1.0)
         let tb = box(x + link_pad, iy + (item_h - thumb_h) * 0.5, thumb_w, thumb_h)
         begin_clip(mut c, tb, 6.0)
-        crop_image(mut c, 13u64 + i, tb, 1.0)
+        if i==0 {soundloop(mut c,s,tb,1.0,true)} else {crop_image(mut c, 13u64 + i, tb, 1.0)}
         end_clip(mut c)
         if active && show_label {
             text(mut c, gal_name(i), tb.x + thumb_w + label_gap, iy + item_h * 0.5 + label_size * 0.35, label_size, BOLD, 0x041927, 1.0, 0)

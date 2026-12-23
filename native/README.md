@@ -8,7 +8,7 @@ From the extracted folder containing `art/`, run `./reef`. The supplied executab
 
 - Click, scroll, or press Enter to descend from the opening. Move the pointer to steer the parallax and scatter fish.
 - Press **S** or click **Sonar**. A pulse gathers 1,664 points into a manta. Move through it to disturb the formation. Click for a radial splash or hold to draw the points toward you. Hover over a colored signal for its preview in wide windows. Click a signal or press **1–6** to open the corresponding project. Escape returns from Sonar.
-- Use the wheel, ↑ / ↓ or Page Up / Page Down to scroll. ← / → move between projects. Home and End jump to the hero and contact. Click a screenshot to enlarge it.
+- Use the wheel, ↑ / ↓ or Page Up / Page Down to scroll. ← / → move between projects. Home and End jump to the hero and contact. Click the Soundloop ribbon to enlarge it, then drag to rotate it. Click a screenshot to enlarge it.
 - **P** pauses motion. **R** toggles reduced motion. Drag the reef current control to scrub the phase. Escape dismisses the current dialog or closes the window.
 - In Richmod, compare the two coffee records. In the workflow player, switch between Handoff, Review, Watch and Release, then choose All good or Break it.
 - Outbound links use `xdg-open` on demand. The app offers the address through the X clipboard if launch fails. Clipboard ownership lasts while the app stays open. The Share dialog also displays a QR code. Privacy and Terms are summaries of the website documents.
@@ -40,9 +40,9 @@ blood build reef --release --opt 3 --emit cdylib --target wasm32-unknown-unknown
 
 ## Rendering and limits
 
-`manta.blood` projects the animated wing mesh and five tendrils, shades the surface, casts an offset shadow and softens silhouette edges. `ocean.blood` animates the reef layers, fish and shafts of light. `paint.blood` uses bilinear interpolation and prefiltered mip levels for smaller textures. `font.blood` reads the packaged TrueType outlines and builds coverage masks in Blood. `models.blood` draws the moving workflow diagrams with shaded vector shapes. `sonar.blood` contains the interactive point cloud.
+`manta.blood` projects the animated wing mesh and five tendrils, shades the surface, casts an offset shadow and softens silhouette edges. `ocean.blood` animates the reef layers, fish and shafts of light. `paint.blood` uses bilinear interpolation and mip levels for screenshots. `font.blood` reads the packaged TrueType outlines and builds coverage masks in Blood. `models.blood` draws the moving workflow diagrams with shaded vector shapes. `sonar.blood` contains the interactive point cloud.
 
-The ocean textures come from the existing portfolio. The reef uses layered images, and the workflows use projected shapes. This is a visual adaptation of the original WebGPU scenes. It does not execute the website's WGSL or produce identical lighting to that site. Blood's `gpu.RowLayout` computes the frame-transfer pitch. Its simulator does not rasterize. There is no JavaScript, Node, browser document, GPU driver, third-party window toolkit or graphics library in the app.
+The reef uses the same generated branch geometry as the web renderer. `reef_fallback.blood` draws the software version of the ocean. `soundloop.blood` projects a twisted ribbon for the first project. The browser adds WebGL2 shading and wave simulation. Blood's `gpu.RowLayout` computes the frame-transfer pitch. Its simulator does not rasterize. There is no JavaScript, Node, browser document, GPU driver, third-party window toolkit or graphics library in the app.
 
 Use the bundled, trusted assets only. The desktop app reads `art/` in the launch directory or `../art/` from the native source directory. Blood’s `image.decode` reads WebP, PNG and JPEG directly. The font code is specific to their TrueType tables and character set. This is an experimental port built with a pre-alpha compiler. The live site remains separate.
 

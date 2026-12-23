@@ -1,0 +1,110 @@
+namespace reef
+
+// Software and WebGPU fallback. All color and geometry comes from the
+// active scene, using the same skeleton as the WebGL2 pass.
+priv fn reef_tone(r:f64,g:f64,b:f64,k:f64) -> u32 {
+    let cr=clamp01(r*k)
+    let cg=clamp01(g*k)
+    let cb=clamp01(b*k)
+    ((cr*255.0+0.5).to_u32()<<16)|((cg*255.0+0.5).to_u32()<<8)|(cb*255.0+0.5).to_u32()
+}
+
+priv fn draw_basin(mut c:Canvas,s:State) {
+    let w=s.w
+    let h=s.h
+    let u=std.f64.min(w,h)
+    let t=s.phase*OCEAN_TAU
+    if s.opening {
+        fill(mut c,box(0.0,0.0,w,h),0.0,0x14737a,1.0)
+        for i in 0..13 {
+            let k=i.to_f64()
+            let f=k/12.0
+            let dw=w*(1.42-0.91*f+0.035*std.f64.sin(k+t))
+            let dh=h*(1.38-0.92*f+0.024*std.f64.cos(k-t))
+            let x=(w-dw)*0.5+u*(0.065*s.yaw*f+0.036*std.f64.sin(t+k*0.67))
+            let y=(h-dh)*0.5+u*(0.083*s.tilt*f+0.025*std.f64.cos(t+k))
+            let radius=std.f64.min(dw,dh)*(0.41+0.08*std.f64.sin(t+k*1.1))
+            let rim=if i==5 || i==6 {0xffd89c} else {0x80ebce}
+            let face=reef_tone(0.051,0.54,0.56,0.91-0.86*f)
+            fill(mut c,box(x,y,dw,dh),radius,rim,if i==5 || i==6 {0.76} else {0.23})
+            fill(mut c,box(x+1.4,y+1.6,dw-2.8,dh-3.2),radius,0x011424,1.0)
+            fill(mut c,box(x+4.0,y+6.0,dw-6.0,dh-8.0),radius,face,0.68)
+        }
+        return
+    }
+    let deep=if s.sonar {1.0} else {smooth(s.scroll/1.21)}
+    // The surface light falls off continuously behind the name.
+    for i in 0..72 {
+        let v=i.to_f64()/72.0
+        let y=v*h
+        let shaft=std.f64.exp(-88.0*(v-0.13)*(v-0.13))
+        let g=(0.24+0.33*shaft+0.1*(1.0-v))*(1.0-deep)*std.f64.exp(-3.5*v)
+        let rgb=reef_tone(0.012+0.04*g,0.05+g,0.092+g*1.12,1.0)
+        fill(mut c,box(0.0,y,w,h/72.0+1.0),0.0,rgb,1.0)
+    }
+    if deep>=1.0 {return}
+    for i in 0..84 {
+        let k=i.to_f64()
+        let f=ocean_frac(k*0.61803+t*0.013)
+        let x=w*(f-0.11-0.086*s.yaw)
+        let y=h*(0.097+std.f64.sin(k*3.7+t)*0.064-s.tilt*0.03)
+        let width=w*(0.03+0.12*ocean_frac(k*0.732))
+        fill(mut c,box(x,y,width,1.0+ocean_frac(k*0.7)*2.0),2.0,0xc1ffff,(1.0-deep)*0.14)
+    }
+    for i in 0..36 {
+        let k=i.to_f64()
+        let side=if i<18 {-1.0} else {1.0}
+        let r=0.046*u
+        let f=(i%18).to_f64()/18.0
+        let x=w*(0.5+side*(0.54-0.3*f))-s.yaw*u*0.044
+        let y=h*(0.45+f*0.46+0.065*std.f64.sin(k*3.9))
+        fill(mut c,box(x-r,y,2.0*r,h),r,0x031828,0.59*(1.0-deep))
+    }
+}
+
+priv fn garden_screen(s:State,side:f64,u:f64,x:f64,y:f64,z:f64) -> Box {
+    let p=1.0+0.39*z
+    let depth=0.099+z*0.31
+    let base=if side<0.0 {0.0} else {s.w}
+    let flow=y*0.05*std.f64.sin(3.0*s.phase*OCEAN_TAU+5.1*y+7.0*z+side)
+    let dive=smooth(s.scroll/1.05)
+    box(base-side*u*((x+flow)*p-dive*0.3)-s.yaw*u*depth,s.h-u*(y*p+s.tilt*depth+dive*0.16),p,0.0)
+}
+
+priv fn draw_garden(mut c:Canvas,s:State) {
+    let u=std.f64.min(s.h,1.15*s.w)
+    let alpha=smooth((s.leave-0.24)/0.58)*(1.0-smooth((s.scroll-0.23)/0.82))
+    if alpha<=0.01 {return}
+    for i in 0..c.colony.len() {
+        let b=c.colony[i]
+        // Keep every trunk, and thin out the shorter terminal twigs.
+        if b.kind==1.0f32 && i%4!=0 {continue}
+        if b.kind==4.0f32 && b.r0<0.0045f32 && i%3!=0 {continue}
+        let side=b.side.to_f64()
+        let a=garden_screen(s,side,u,b.x0.to_f64(),b.y0.to_f64(),b.z0.to_f64())
+        let q=garden_screen(s,side,u,b.x1.to_f64(),b.y1.to_f64(),b.z1.to_f64())
+        let light=0.58+0.28*b.y1.to_f64()+0.81*b.z1.to_f64()+0.14*std.f64.sin(11.0*b.x1.to_f64()+s.phase*OCEAN_TAU)
+        let color=reef_tone(b.red.to_f64(),b.green.to_f64(),b.blue.to_f64(),light)
+        let r=u*b.r1.to_f64()
+        if b.kind==3.0f32 {
+            fill(mut c,box(q.x-r,q.y-r*0.28,2.0*r,r*0.56),r*0.28,color,alpha)
+        } else if b.kind==5.0f32 {
+            dot(mut c,q.x,q.y,r,color,alpha)
+        } else {
+            let thickness=std.f64.max(1.0,u*b.r0.to_f64()+r)
+            twig(mut c,a.x,a.y,q.x,q.y,thickness,color,alpha)
+            if b.kind==2.0f32 {
+                fill(mut c,box(q.x-r,q.y-r*0.46,r*2.0,r*0.92),r*0.46,0xffc368,alpha)
+                fill(mut c,box(q.x-r*0.73,q.y-r*0.29,r*1.46,r*0.58),r*0.29,0x542f19,alpha)
+            } else if b.kind==1.0f32 || b.kind==6.0f32 {
+                dot(mut c,q.x,q.y,r*1.22,if b.kind==6.0f32 {0xff9954} else {0xffdeb8},alpha*0.76)
+            }
+        }
+    }
+    // Fade the roots into the seafloor behind the footer controls.
+    for i in 0..16 {
+        let f=i.to_f64()/16.0
+        let h=s.h*0.16
+        fill(mut c,box(0.0,s.h-h+f*h,s.w,h/16.0+1.0),0.0,0x031424,smooth(f*1.42)*0.62*alpha)
+    }
+}

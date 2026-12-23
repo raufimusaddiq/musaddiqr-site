@@ -1,0 +1,122 @@
+namespace reef
+
+// Persistent 2D damped wave equation for the top 0.24 of a 128x32 heightfield.
+// One flat buffer: heights at 0..4096 (row-major, y=0 top), velocity after.
+priv const WATER_W: u64 = 128
+priv const WATER_H: u64 = 32
+priv const WATER_N: u64 = 4096
+priv const WATER_DT: f64 = 0.008333333333333333
+priv const WATER_TAU: f64 = 6.283185307179586
+
+priv struct Water {
+    p: Vec<f32>
+    acc: f64 = 0.0
+}
+
+priv fn water_new() -> Water {
+    Water { p: Vec.filled<f32>(WATER_N * 2, 0.0f32), acc: 0.0 }
+}
+
+// Compact quadratic impulse: velocity plus a small height dip; no allocation.
+priv fn water_push(mut w: Water, cx: f64, cy: f64, amp: f64, dip: f64) {
+    let p = w.p.slice_mut(0, WATER_N * 2)
+    let x0 = std.f64.max(0.0, cx - 4.0).to_u64()
+    let x1 = std.f64.min((WATER_W - 1).to_f64(), cx + 4.0).to_u64()
+    let y0 = std.f64.max(0.0, cy - 4.0).to_u64()
+    let y1 = std.f64.min((WATER_H - 1).to_f64(), cy + 4.0).to_u64()
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let dx = x.to_f64() - cx
+            let dy = y.to_f64() - cy
+            let r2 = dx * dx + dy * dy
+            if r2 <= 16.0 {
+                let f = 1.0 - r2 / 16.0
+                let i = y * WATER_W + x
+                p[i] = p[i] - (dip * f).to_f32()
+                p[WATER_N + i] = p[WATER_N + i] + (amp * f).to_f32()
+            }
+        }
+    }
+}
+
+priv fn water_substep(mut w: Water, s: State) {
+    let nx = clamp01(s.mx + 0.5)
+    let ny = clamp01(s.my + 0.5)
+    let cx = nx * (WATER_W - 1).to_f64()
+    let cy = clamp01(ny / 0.24) * (WATER_H - 1).to_f64()
+    {
+        let p = w.p.slice_mut(0, WATER_N * 2)
+        for x in 0..WATER_W {
+            let fx = x.to_f64() / WATER_W.to_f64()
+            let swell = std.f64.sin(WATER_TAU * (fx * 1.5 - s.phase * 2.0) + s.time * 0.2) + 0.5 * std.f64.sin(WATER_TAU * (fx * 3.0 + s.phase))
+            p[WATER_N + x] = p[WATER_N + x] + (swell * 0.015).to_f32()
+        }
+    }
+    if s.wake > 0.02 {
+        water_push(mut w, cx, cy, 0.11 * s.wake, 0.0)
+    }
+    if s.splash < 0.086 {
+        let x = clamp01(s.splash_x / s.w) * (WATER_W - 1).to_f64()
+        let y = clamp01(s.splash_y / (0.24 * s.h)) * (WATER_H - 1).to_f64()
+        water_push(mut w, x, y, 0.76 * (1.0 - s.splash / 0.086), 0.04)
+    }
+    if s.touching {
+        let low = clamp01((ny - 0.24) / 0.76)
+        let pressure = 1.0 - 0.8 * low
+        water_push(mut w, cx, cy, 0.50 * pressure, 0.032 * pressure)
+        if low > 0.0 {
+            water_push(mut w, (1.0 - nx) * (WATER_W - 1).to_f64(), 3.0, 0.0875 * low, 0.005 * low)
+        }
+    }
+    let p = w.p.slice_mut(0, WATER_N * 2)
+    for y in 0..WATER_H {
+        for x in 0..WATER_W {
+            let i = y * WATER_W + x
+            let c = p[i].to_f64()
+            let l = if x > 0 { p[i - 1].to_f64() } else { 0.0 }
+            let r = if x + 1 < WATER_W { p[i + 1].to_f64() } else { 0.0 }
+            let u = if y > 0 { p[i - WATER_W].to_f64() } else { 0.0 }
+            let d = if y + 1 < WATER_H { p[i + WATER_W].to_f64() } else { 0.0 }
+            let lap = l + r + u + d - 4.0 * c
+            let nv = (p[WATER_N + i].to_f64() + lap * 1024.0 * WATER_DT) * 0.97
+            p[WATER_N + i] = nv.to_f32()
+        }
+    }
+    for i in 0..WATER_N {
+        p[i] = (p[i].to_f64() + p[WATER_N + i].to_f64() * WATER_DT).to_f32()
+    }
+}
+
+priv fn water_step(mut w: Water, s: State, dt: f64) {
+    if s.reduced || s.paused || s.opening || s.sonar || s.scroll > 0.5 {
+        w.acc = 0.0
+        return
+    }
+    if dt <= 0.0 || !std.f64.is_finite(dt) {
+        return
+    }
+    // Bound the amount of catch-up work after a delayed frame.
+    w.acc += dt
+    if w.acc > WATER_DT * 4.0 {
+        w.acc = WATER_DT * 4.0
+    }
+    let n = (w.acc / WATER_DT + 0.000000001).to_u64()
+    for _ in 0..n {
+        water_substep(mut w, s)
+    }
+    w.acc -= n.to_f64() * WATER_DT
+    if w.acc < 0.0 {
+        w.acc = 0.0
+    }
+}
+
+priv fn water_bytes(w: Water, mut out: [u8]) -> u32 {
+    if out.len() < WATER_N {
+        return WATER_N.to_u32()
+    }
+    for i in 0..WATER_N {
+        let b = 128.0 + w.p[i].to_f64() * 127.0
+        out[i] = (std.f64.max(0.0, std.f64.min(255.0, b)) + 0.5).to_u32().to_u8()
+    }
+    WATER_N.to_u32()
+}

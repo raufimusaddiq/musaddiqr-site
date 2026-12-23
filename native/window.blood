@@ -266,10 +266,11 @@ priv fn handle_event(mut s:State,hits:Vec<Hit>,e:[u8]) -> u64 {
         if x>=32768.0 {x-=65536.0}
         if y>=32768.0 {y-=65536.0}
         pointer(mut s,x,y)
-        if tag==5 && e[1]==1 {s.drag=false;s.touching=false}
+        if tag==5 && e[1]==1 {s.drag=false;s.touching=false;s.turning=false}
         if tag==4 && e[1]==1 {
             let id=hit(hits,x,y)
             s.touching=s.sonar && id==0
+            s.turning=loop_open(s) && id==0
             if id==40 {seek_tide(mut s,hits,x)}
             return id
         }
@@ -289,7 +290,7 @@ priv fn live(fd:std.os.Fd,sc:Screen,mut s:State,mut c:Canvas) -> u8 needs {std.s
     let hidden=false
     back_buffer(fd,sc,c.w,c.h,false)?
     while !s.quit {
-        let idle=hidden || (!dirty && (s.modal!=0 || ((s.reduced || s.paused) && std.f64.abs(s.target-s.scroll)<0.0001)) && s.toast<=0.0)
+        let idle=hidden || (!dirty && ((s.modal!=0 && !loop_open(s)) || ((s.reduced || s.paused) && std.f64.abs(s.target-s.scroll)<0.0001)) && s.toast<=0.0)
         let first=true
         while (first && idle) || std.sys.Net.readable(fd)?>=32 {
             first=false
@@ -342,7 +343,7 @@ priv fn live(fd:std.os.Fd,sc:Screen,mut s:State,mut c:Canvas) -> u8 needs {std.s
         let now=std.perf.now_ns()
         let dt=if idle {0.0} else {(now-prev).to_f64()*0.000000001}
         prev=now
-        if s.modal==0 {step(mut s,dt)}
+        if s.modal==0 || loop_open(s) {step(mut s,dt)}
         else {s.toast=std.f64.max(0.0,s.toast-dt)}
         draw(mut c,s,mut hits)
         present(fd,sc,c,mut frame)?

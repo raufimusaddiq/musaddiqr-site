@@ -53,25 +53,31 @@ priv fn canvas_ray(mut c:Canvas,s:State) {
 }
 
 priv fn ocean(mut c:Canvas,s:State) {
-    seascape(mut c,s)
     let t=s.phase*OCEAN_TAU
     let z=smooth(s.scroll*0.89)
     let cover=if s.opening {0.0} else if s.sonar {0.22} else {0.10+0.41*z}
     let ink=color(c,0x001728,cover)
     // Instance zero also carries the scene state consumed by every mesh cell.
     c.shapes.push(Quad{kind:9,rect:rect(box(0.0,0.0,s.w,s.h)),extra:pair(s.phase,s.leave),fill:ink,end:pair(s.yaw,s.tilt),shadow:pair(s.scroll,cover)})
+    if c.backend!=2 {
+        draw_basin(mut c,s)
+        if !s.sonar && !s.opening && s.scroll<1.05 {draw_garden(mut c,s)}
+    }
     if s.leave<0.76 {
-        grid(mut c,10,18,5,3)
-        grid(mut c,11,1,32,5)
-        grid(mut c,12,54,14,1)
-        canvas_ray(mut c,s)
+        if c.backend!=0 {
+            grid(mut c,10,18,5,3)
+            grid(mut c,11,1,32,5)
+            grid(mut c,12,54,14,1)
+        } else {canvas_ray(mut c,s)}
         if s.opening {wing_wake(mut c,s);wake_trail(mut c,s);return}
     }
-    if !s.sonar && !s.opening && s.scroll<0.32 {
+    if c.backend==1 && !s.sonar && !s.opening && s.scroll<0.32 {
         c.shapes.push(Quad{kind:18,rect:rect(box(0.0,0.0,s.w*0.68,s.h*0.223)),extra:pair(s.phase,0.0),end:pair(s.yaw,s.tilt)})
     }
+    reef_current(mut c,s)
     if !s.sonar && s.scroll<1.4 {
         for j in 0..4 {
+            if c.backend==0 {break}
             let k=j.to_f64()
             let drift=std.f64.sin(2.0*t+k)
             let x=s.w*(0.102+0.072*k+0.018*drift-0.033*s.yaw)
@@ -83,8 +89,8 @@ priv fn ocean(mut c:Canvas,s:State) {
             let k=i.to_f64()
             let side=if i>=6 {1.0} else {-1.0}
             let u=(i%6).to_f64()
-            let x=s.w*(0.5+side*(0.35+0.054*std.f64.sin(2.0*t+k*0.49)+0.036*std.f64.sin(3.0*k))-0.038*s.yaw)
-            let y=s.h*(0.34+0.036*u+0.086*std.f64.sin(3.0*t+k*0.44)-0.055*side-0.072*s.tilt)
+            let x=s.w*(0.5+side*(0.35+0.071*std.f64.sin(2.0*t+k*0.63)+0.051*std.f64.sin(2.65*k))-0.038*s.yaw)
+            let y=s.h*(0.34+0.036*u+0.057*std.f64.sin(3.0*t+k*0.54)-0.055*side-0.072*s.tilt)
             let school=swim_target(s,x,y,k,side)
             let size=std.f64.min(61.0,s.w*0.076)*(0.64+0.31*std.f64.cos(k))
             let a=0.9*(1.0-smooth(s.scroll))*s.leave
@@ -97,6 +103,7 @@ priv fn ocean(mut c:Canvas,s:State) {
             let eye_x=area.x+size*(0.465-side*0.28)
             let tail=area.x+size*(0.46+side*0.39)
             c.shapes.push(Quad{kind:13,rect:rect(area),fill:fish,extra:pair(side,t*8.0+k),radii:half(size*0.2)*0x0001000100010001})
+            if c.backend!=0 {continue}
             c.shapes.push(Quad{kind:7,rect:rect(box(eye_x,area.y+size*0.11,pupil,pupil)),fill:eye,radii:half(pupil*0.5)*0x0001000100010001})
             for m in 0..5 {
                 let f=m.to_f64()*0.051
@@ -115,31 +122,54 @@ priv fn ocean(mut c:Canvas,s:State) {
     }
 }
 
-// A tap sends the school outward. As a hold builds, the two species
-// circle the touch point in opposite directions instead.
-priv fn swim_target(s:State,x:f64,y:f64,k:f64,side:f64) -> Box {
-    if s.reduced || s.paused {return box(x,y,0.0,0.0)}
-    let cx=(s.mx+0.5)*s.w
-    let cy=(s.my+0.5)*s.h
-    let dx=x-cx
-    let dy=y-cy
-    let span=std.f64.min(s.w,s.h)
-    let repel=1.54*std.f64.exp(-(dx*dx+dy*dy)/(span*span*0.035))
-    let orbit=span*(0.082+ocean_frac(k*0.764)*0.092)
-    let angle=k*2.39996+side*s.time*1.7
-    let pull=smooth((s.pull-0.35)/0.65)
-    let xx=x+dx*repel
-    let yy=y+dy*repel
-    let tx=cx+std.f64.cos(angle)*orbit
-    let ty=cy+std.f64.sin(angle)*orbit*0.68
-    box(xx+(tx-xx)*pull,yy+(ty-yy)*pull,0.0,0.0)
+priv fn twig(mut c:Canvas,x:f64,y:f64,xx:f64,yy:f64,weight:f64,rgb:u32,alpha:f64) {
+    let r=weight*0.5
+    let ink=color(c,rgb,clamp01(alpha))
+    let b=box(std.f64.min(x,xx)-r,std.f64.min(y,yy)-r,std.f64.abs(x-xx)+weight,std.f64.abs(y-yy)+weight)
+    if c.backend==1 {
+        c.shapes.push(Quad{kind:8,rect:rect(b),radii:half(r)*0x0001000100010001,fill:ink,extra:pair(x,y),end:pair(xx,yy)})
+    } else {
+        let count=std.f64.min(7.0,1.0+std.f64.min(b.w,b.h)/std.f64.max(1.0,weight)).to_u64()
+        let dx=(xx-x)/count.to_f64()
+        let dy=(yy-y)/count.to_f64()
+        for i in 0..count {
+            let x0=x+dx*i.to_f64()
+            let y0=y+dy*i.to_f64()
+            fill(mut c,box(x0+std.f64.min(dx,0.0)-r,y0+std.f64.min(dy,0.0)-r,std.f64.abs(dx)+weight,std.f64.abs(dy)+weight),r,rgb,alpha)
+        }
+    }
 }
 
-test "fish circle a sustained touch, with no response in reduced motion" {
-    let s=State{w:390.0,h:844.0,pull:1.0}
-    let dst=swim_target(s,40.0,258.0,2.0,-1.0)
-    assert std.f64.abs(dst.x-195.0)<80.0 && std.f64.abs(dst.y-422.0)<80.0
-    s.reduced=true
-    let still=swim_target(s,40.0,258.0,2.0,-1.0)
-    assert still.x==40.0 && still.y==258.0
+// Air drifts upward through the two foreground banks. Distant fry
+// travel in loose schools under the moving patch of surface light.
+priv fn reef_current(mut c:Canvas,s:State) {
+    if s.sonar || s.opening || s.scroll>=1.0 {return}
+    let exposure=s.leave*(1.0-smooth(s.scroll))
+    let unit=std.f64.min(s.w,s.h)
+    for i in 0..42 {
+        let k=i.to_f64()
+        let side=if i%2==0 {-1.0} else {1.0}
+        let depth=ocean_frac(k*0.371+0.2)
+        let age=ocean_frac(k*0.619+s.time*(0.041+0.086*depth))
+        let y=s.h*(0.91-0.82*age-0.13*s.scroll)-s.tilt*unit*0.07
+        let x=s.w*(0.5+side*(0.275+0.125*std.f64.sin(k*4.31)+0.024*std.f64.sin(k+s.time*0.81)))-s.yaw*unit*0.109
+        let r=std.f64.min(6.1,unit*0.0082)*(0.21+0.79*depth)
+        let a=exposure*smooth(age*6.0)*smooth((1.0-age)*4.8)*(0.24+0.52*depth)
+        if c.backend==2 {
+            let ink=color(c,0xbaf8ff,a)
+            c.shapes.push(Quad{kind:22,rect:rect(box(x-r,y-r,r*2.0,r*2.0)),fill:ink})
+        } else {dot(mut c,x,y,r*0.55,0xaff9ff,a*0.43)}
+    }
+    if c.backend!=2 {return}
+    for i in 0..61 {
+        let k=i.to_f64()
+        let side=if i<37 {-1.0} else {1.0}
+        let q=ocean_frac(k*0.613)
+        let u=0.16*std.f64.sin(k*0.47)+0.072*std.f64.sin(s.time*0.34+k*0.079)
+        let x=s.w*(0.5+side*(0.374+u))-s.yaw*unit*0.024
+        let y=s.h*(0.23+0.058*std.f64.sin(k*17.74)+0.041*std.f64.sin(s.time*0.45+k*0.092)-u*0.16-0.08*s.scroll)-s.tilt*unit*0.021
+        let size=unit*(0.006+0.009*q)
+        let ink=color(c,0x05283b,exposure*(0.35+0.48*q))
+        c.shapes.push(Quad{kind:13,rect:rect(box(x,y,size,size*0.4)),fill:ink,extra:pair(side,k+3.2*s.time),shadow:1})
+    }
 }

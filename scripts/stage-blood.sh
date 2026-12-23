@@ -53,13 +53,13 @@ for dir in notices art; do
   [ -z "$unsafe" ] || die "unsafe entry in web/dist/$dir: $unsafe"
 done
 actual_host=$(find "$dist/host" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort)
-expected_host=$(printf '%s\n' abi.js editor.js host.js render.js trap.js ui.wgsl window.js webgl.js reef.vert reef.frag | sort)
+expected_host=$(printf '%s\n' abi.js editor.js host.js render.js trap.js ui.wgsl window.js webgl.js reef.vert reef.frag coral.vert coral.frag basin.frag | sort)
 [ "$actual_host" = "$expected_host" ] \
   || die "web/dist/host must contain the reviewed modules and shaders"
 
 for rel in \
   host/abi.js host/editor.js host/host.js host/render.js host/trap.js host/window.js \
-  host/webgl.js host/reef.vert host/reef.frag host/ui.wgsl surface.wasm reef.css; do
+  host/webgl.js host/reef.vert host/reef.frag host/coral.vert host/coral.frag host/basin.frag host/ui.wgsl surface.wasm reef.css; do
   [ -f "$dist/$rel" ] && [ ! -L "$dist/$rel" ] || die "missing web/dist/$rel"
 done
 
@@ -67,7 +67,7 @@ done
 manifest=$(cd "$dist" && {
   printf '%s\n' \
     host/abi.js host/editor.js host/host.js host/render.js host/trap.js host/window.js \
-    host/webgl.js host/reef.vert host/reef.frag host/ui.wgsl surface.wasm reef.css
+    host/webgl.js host/reef.vert host/reef.frag host/coral.vert host/coral.frag host/basin.frag host/ui.wgsl surface.wasm reef.css
   find notices art -type f -print
 } | sort) || die "cannot list staged files"
 
@@ -75,7 +75,7 @@ mapfile -t files <<< "$manifest"
 [ "${#files[@]}" -gt 0 ] || die "no files to stage"
 for rel in "${files[@]}"; do
   case "$rel" in
-    host/abi.js|host/editor.js|host/host.js|host/render.js|host/trap.js|host/window.js|host/ui.wgsl|host/webgl.js|host/reef.vert|host/reef.frag)
+    host/abi.js|host/editor.js|host/host.js|host/render.js|host/trap.js|host/window.js|host/ui.wgsl|host/webgl.js|host/reef.vert|host/reef.frag|host/coral.vert|host/coral.frag|host/basin.frag)
       ;;
     surface.wasm|reef.css)
       ;;

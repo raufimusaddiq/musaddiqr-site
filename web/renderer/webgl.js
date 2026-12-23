@@ -1,5 +1,4 @@
-// The renderer consumes the Blood frame in place. A single instanced draw
-// keeps the particle and mesh counts independent of JS work per frame.
+// Blood owns the camera, water field, coral skeleton and instanced UI.
 import { renderer as fallback, labels, load } from './render.js';
 
 const STRIDE = 80;
@@ -17,15 +16,14 @@ const ATTRS = [
 export async function renderer(back, fail, overlay) {
   let canvas = null;
   let gl = null;
-  let program = null;
-  let vs = null;
-  let fs = null;
+  const programs = [];
+  let basin, coral, ink, water, branches, indices, mesh, coralVAO, quadVAO;
+  let sun, lightMap, lightTarget;
+  let fieldTarget, fieldBuffer, fieldW = 0, fieldH = 0;
   let vbo = null;
   let capacity = 0;
   let lost = false;
   let dead = false;
-  const uniform = {};
-  const textures = [];
 
   const reportLoss = () => {
     const error = new Error('WebGL2 context lost');
@@ -45,13 +43,19 @@ export async function renderer(back, fail, overlay) {
     dead = true;
     if (canvas && canvas.removeEventListener) canvas.removeEventListener('webglcontextlost', onLost);
     if (gl) {
-      for (const texture of textures) gl.deleteTexture(texture);
+      if (fieldTarget) gl.deleteFramebuffer(fieldTarget);
+      if (fieldBuffer) gl.deleteRenderbuffer(fieldBuffer);
+      if (lightTarget) gl.deleteFramebuffer(lightTarget);
+      if (lightMap) gl.deleteTexture(lightMap);
+      if (water) gl.deleteTexture(water);
+      if (indices) gl.deleteBuffer(indices);
+      if (branches) gl.deleteBuffer(branches);
       if (vbo) gl.deleteBuffer(vbo);
-      if (program) gl.deleteProgram(program);
-      if (vs) gl.deleteShader(vs);
-      if (fs) gl.deleteShader(fs);
+      if (coralVAO) gl.deleteVertexArray(coralVAO);
+      if (quadVAO) gl.deleteVertexArray(quadVAO);
+      for (const p of programs) gl.deleteProgram(p);
     }
-    vbo = program = vs = fs = gl = null;
+    gl = mesh = null;
   };
 
   try {
@@ -63,40 +67,113 @@ export async function renderer(back, fail, overlay) {
     });
     if (!gl) throw new Error('WebGL2 unavailable');
 
-    const [vsrc, fsrc] = await Promise.all([
-      load(new URL('reef.vert', import.meta.url)).then(r => r.text()),
-      load(new URL('reef.frag', import.meta.url)).then(r => r.text()),
-    ]);
-
-    const compile = (type, source) => {
-      const shader = gl.createShader(type);
-      if (!shader) throw new Error('Unable to create shader');
-      gl.shaderSource(shader, source);
-      gl.compileShader(shader);
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-        const log = gl.getShaderInfoLog(shader);
+    const [vsrc, fsrc, basinSrc, coralVS, coralFS] = await Promise.all(
+      ['reef.vert', 'reef.frag', 'basin.frag', 'coral.vert', 'coral.frag'].map(
+        name => load(new URL(name, import.meta.url)).then(res => res.text())
+      )
+    );
+    const link = (vertex, fragment) => {
+      const p = gl.createProgram();
+      if (!p) throw Error('Cannot allocate shader program');
+      programs.push(p);
+      for (const [type, src] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+        const shader = gl.createShader(type);
+        if (!shader) throw Error('Cannot allocate shader');
+        gl.shaderSource(shader, src);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+          const msg = gl.getShaderInfoLog(shader);
+          gl.deleteShader(shader);
+          throw Error(msg || 'Shader failed to compile');
+        }
+        gl.attachShader(p, shader);
         gl.deleteShader(shader);
-        throw new Error(log || 'Shader compile failed');
       }
-      return shader;
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p) || 'Shader link failed');
+      const u = { program: p };
+      for (const key of ['Size','Buffer','Scene','Scale','Depth','Scroll','Hand','Shadow','Mode','Water','Sun']) {
+        u[key] = gl.getUniformLocation(p, 'u' + key);
+      }
+      return u;
     };
+    basin = link(`#version 300 es
+      void main() {
+        vec2 xy = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+        gl_Position = vec4(xy * 2. - 1., 0., 1.);
+      }`, basinSrc);
+    coral = link(coralVS, coralFS);
+    ink = link(vsrc, fsrc);
 
-    vs = compile(gl.VERTEX_SHADER, vsrc);
-    fs = compile(gl.FRAGMENT_SHADER, fsrc);
-    program = gl.createProgram();
-    if (!program) throw new Error('Unable to create program');
-    gl.attachShader(program, vs);
-    gl.attachShader(program, fs);
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      throw new Error(gl.getProgramInfoLog(program) || 'Program link failed');
+    // R8 height samples from the solver, updated with one 4 KiB upload.
+    water = gl.createTexture();
+    if (!water) throw Error('Cannot allocate wave field');
+    gl.bindTexture(gl.TEXTURE_2D, water);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 128, 32, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(4096).fill(128));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.useProgram(basin.program);
+    gl.uniform1i(basin.Water, 0);
+
+    // Render from the sun once when a colony is uploaded. The branches
+    // carry their light coordinates through the gentle sway and parallax.
+    // This avoids a second mesh pass on every phone frame.
+    sun = link(coralVS, `#version 300 es
+      precision highp float;
+      void main() {}`);
+    lightMap = gl.createTexture();
+    lightTarget = gl.createFramebuffer();
+    if (!lightTarget || !lightMap) throw Error('Cannot allocate reef shadow map');
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, lightMap);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, 1024, 512);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, lightTarget);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, lightMap, 0);
+    gl.drawBuffers([gl.NONE]);
+    gl.readBuffer(gl.NONE);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('Incomplete shadow framebuffer');
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.useProgram(coral.program);
+    gl.uniform1i(coral.Sun, 1);
+    gl.uniform1i(coral.Water, 0);
+    fieldBuffer = gl.createRenderbuffer();
+    fieldTarget = gl.createFramebuffer();
+    if (!fieldBuffer || !fieldTarget) throw Error('Cannot allocate ocean framebuffer');
+
+    // Four vec4s per branch. The vertex shader sweeps a tube around
+    // each pair of endpoints, and keeps the vertex indices fixed.
+    branches = gl.createBuffer();
+    coralVAO = gl.createVertexArray();
+    quadVAO = gl.createVertexArray();
+    if (!branches || !coralVAO || !quadVAO) throw Error('Cannot allocate mesh');
+    gl.bindVertexArray(coralVAO);
+    indices = gl.createBuffer();
+    if (!indices) throw Error("Cannot allocate tube indices");
+    const faces = [];
+    for (let ring = 0; ring < 3; ++ring) {
+      for (let edge = 0; edge < 8; ++edge) {
+        const a = ring * 8 + edge, b = ring * 8 + (edge + 1) % 8;
+        faces.push(a, b, a + 8, a + 8, b, b + 8);
+      }
     }
-
-    uniform.size = gl.getUniformLocation(program, 'uSize');
-    uniform.scale = gl.getUniformLocation(program, 'uScale');
-    uniform.scene = gl.getUniformLocation(program, 'uScene');
-    uniform.depth = gl.getUniformLocation(program, 'uDepth');
-
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array(faces), gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, branches);
+    for (let i = 0; i < 4; ++i) {
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 64, i * 16);
+      gl.vertexAttribDivisor(i, 1);
+    }
+    gl.bindVertexArray(quadVAO);
     vbo = gl.createBuffer();
     if (!vbo) throw new Error('Unable to create vertex buffer');
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
@@ -105,34 +182,6 @@ export async function renderer(back, fail, overlay) {
       if (integer) gl.vertexAttribIPointer(location, size, gl.UNSIGNED_INT, STRIDE, offset);
       else gl.vertexAttribPointer(location, size, gl.FLOAT, false, STRIDE, offset);
       gl.vertexAttribDivisor(location, 1);
-    }
-    gl.useProgram(program);
-    // Hold a complete 1px texture until each fish's artwork has decoded.
-    const fishUniform = gl.getUniformLocation(program, 'uFishReady');
-    let ready = 0;
-    for (const [unit, name, file] of [[0, 'uOrange', 'anthias'], [1, 'uYellow', 'butterfly']]) {
-      const texture = gl.createTexture();
-      if (!texture) throw Error('Cannot allocate fish texture');
-      textures.push(texture);
-      gl.activeTexture(gl.TEXTURE0 + unit);
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      gl.uniform1i(gl.getUniformLocation(program, name), unit);
-      const image = new Image();
-      image.onload = () => {
-        if (dead || lost) return;
-        gl.activeTexture(gl.TEXTURE0 + unit);
-        gl.bindTexture(gl.TEXTURE_2D, texture);
-        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
-        gl.generateMipmap(gl.TEXTURE_2D);
-        if (++ready === 2) gl.uniform1i(fishUniform, 1);
-      };
-      image.src = new URL('../art/' + file + '.webp', import.meta.url);
     }
     if (gl.isContextLost()) throw Error('Lost graphics context during setup');
     canvas.addEventListener('webglcontextlost', onLost);
@@ -169,7 +218,7 @@ export async function renderer(back, fail, overlay) {
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, bytes, 0, need);
     }
 
-    let phase = 0, departure = 0, yaw = 0, pitch = 0, depth = 0;
+    let phase = 0, departure = 0, yaw = 0, pitch = 0, scroll = 0;
     if (need >= STRIDE) {
       const view = new DataView(bytes.buffer, bytes.byteOffset, STRIDE);
       if (view.getUint32(32, true) === 9) {
@@ -177,23 +226,85 @@ export async function renderer(back, fail, overlay) {
         departure = view.getFloat32(52, true);
         yaw = view.getFloat32(64, true);
         pitch = view.getFloat32(68, true);
-        depth = view.getFloat32(72, true) * .24;
+        scroll = view.getFloat32(72, true);
       }
     }
     gl.viewport(0, 0, cw, ch);
     gl.disable(gl.DEPTH_TEST);
-    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.BLEND);
+    gl.bindVertexArray(null);
+    const scene = u => {
+      gl.useProgram(u.program);
+      gl.uniform2f(u.Size, width, height);
+      gl.uniform4f(u.Scene, phase, departure, yaw, pitch);
+      gl.uniform1f(u.Scroll, scroll);
+    };
+    if (frame.mode === 2) {
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    } else {
+      scene(basin);
+      if (frame.water?.byteLength === 4096) {
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 128, 32, gl.RED, gl.UNSIGNED_BYTE, frame.water);
+      }
+      // Limit the more expensive refraction and terrain pass independently
+      // from text, particles, the ray and the coral's detailed silhouette.
+      const diving = scroll > .015 && scroll < 1.18;
+      const maxPixels = diving ? 190000 : 560000;
+      const ratio = departure > 0 && scroll < 1.18 && !frame.mode
+        ? Math.min(1, Math.sqrt(maxPixels / (cw * ch))) : 1;
+      const w = Math.max(1, Math.round(cw * ratio)), h = Math.max(1, Math.round(ch * ratio));
+      if (ratio < 1) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fieldTarget);
+        if (w > fieldW || h > fieldH) {
+          fieldW = Math.max(w, fieldW);
+          fieldH = Math.max(h, fieldH);
+          gl.bindRenderbuffer(gl.RENDERBUFFER, fieldBuffer);
+          gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, fieldW, fieldH);
+          gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, fieldBuffer);
+        }
+        gl.viewport(0, 0, w, h);
+      }
+      gl.uniform2f(basin.Buffer, w, h);
+      gl.uniform1f(basin.Mode, frame.mode);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (ratio < 1) {
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+        gl.blitFramebuffer(0, 0, w, h, 0, 0, cw, ch, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+        gl.viewport(0, 0, cw, ch);
+      }
+    }
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.useProgram(program);
 
-    if (uniform.size) gl.uniform2f(uniform.size, width, height);
-    if (uniform.scale) gl.uniform1f(uniform.scale, scale);
-    if (uniform.scene) gl.uniform4f(uniform.scene, phase, departure, yaw, pitch);
-    if (uniform.depth) gl.uniform1f(uniform.depth, depth);
+    if (frame.colony && departure > .24 && scroll < 1.1) {
+      gl.bindVertexArray(coralVAO);
+      gl.enable(gl.DEPTH_TEST);
+      if (mesh !== frame.colony) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, branches);
+        gl.bufferData(gl.ARRAY_BUFFER, frame.colony, gl.STATIC_DRAW);
+        mesh = frame.colony;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, lightTarget);
+        gl.viewport(0, 0, 1024, 512);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        gl.useProgram(sun.program);
+        gl.uniform1f(sun.Shadow, 1);
+        gl.drawElementsInstanced(gl.TRIANGLES, 144, gl.UNSIGNED_BYTE, 0, mesh.byteLength / 64);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, cw, ch);
+      }
+      scene(coral);
+      gl.uniform3f(coral.Hand, frame.handX, frame.handY, frame.strength);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.drawElementsInstanced(gl.TRIANGLES, 144, gl.UNSIGNED_BYTE, 0, mesh.byteLength / 64);
+      gl.disable(gl.DEPTH_TEST);
+    }
 
+    gl.bindVertexArray(quadVAO);
+    scene(ink);
+    gl.uniform1f(ink.Scale, scale);
+    gl.uniform1f(ink.Depth, scroll * .24);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, count);
 
     labels(targets.baseInk, frame.runs, width, height, scale, 'all', true);
@@ -203,7 +314,7 @@ export async function renderer(back, fail, overlay) {
   return ['WebGL2', draw, destroy];
 }
 
-const LO = 0x10dn, HI = 0x112n, REVIEW = 0x124n;
+const LO = 0x10en, HI = 0x112n, REVIEW = 0x124n;
 let hot = null, hid = null;
 const clear = () => {
   if (hot) { hot.style.backgroundSize = ""; hot.style.backgroundPosition = ""; }
@@ -238,7 +349,7 @@ export function projectMotion(surface, frame) {
   if (scroll < 1 || scroll > 8) return;
   const still = frame.controls.some(c => c.id === 7n && c.name === 'Play motion');
   for (const c of frame.controls) {
-    if (c.id < 269n || c.id > 274n || c.flags & 8) continue;
+    if (c.id < 270n || c.id > 274n || c.flags & 8) continue;
     const el = surface.querySelector(`[data-id="${c.id.toString(16).padStart(16,'0')}"]`);
     if (!el) continue;
     el.style.setProperty('--still', still ? '1' : '0');

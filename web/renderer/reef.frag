@@ -19,9 +19,6 @@ flat in uvec2 vSecond;
 flat in vec2 vLight;
 out vec4 frag;
 
-uniform sampler2D uOrange;
-uniform sampler2D uYellow;
-uniform int uFishReady;
 
 float cover(float d){return clamp(.5-d*uScale,0.,1.);}
 float pow5(float v){float q=v*v;return q*q*v;}
@@ -91,89 +88,106 @@ vec4 manta(vec2 screen){
   return vec4(clamp(color,0.,1.)*alpha,alpha);
 }
 
+// A silver belly, gill bars, fins, and eyes in local body space. The
+// tail undulates faster than the torso, reversing with the school.
 vec4 fish() {
-  float side=vInfo.x;
-  vec2 uv=vec2(.5-(vUV.x-.5)*side,vUV.y);
-  uv.y+=.075*sin(vInfo.y*2.6)*(1.-smoothstep(0.,.4,uv.x));
-  if(uFishReady!=0) {
-    vec4 col=side>0.?texture(uYellow,uv):texture(uOrange,uv);
-    float light=.90+.10*cos(uv.x*7.+vInfo.y);
-    return vec4(col.rgb*light,col.a)*vInk.a;
-  }
-  vec2 p=(uv-.5)*vec2(1.,.4);
-  float belly=length(vec2((p.x-.1)*.44,p.y))-.16;
-  float tail=max(abs(p.y)-max(.0,(-p.x-.13)*.49),-p.x-.48);
-  return inkAt(cover(min(belly,tail)*vRect.z));
+  vec2 p=(vUV-.5)*vec2(-vInfo.x,.4);
+  float t=vInfo.y;
+  p.y+=.035*sin(t*2.6-5.*p.x)*(1.-smoothstep(-.35,.2,p.x));
+  float yellow=step(0.,vInfo.x);
+  vec2 b=(p-vec2(.086,.0))/vec2(.375,.117+.048*yellow);
+  float body=(length(b)-1.)*.14;
+  float tail=max(max(.026-abs(p.y)-.23*(p.x+.461),abs(p.y)-.028+.58*(p.x+.236)),-p.x-.46);
+  float fin=max(abs(p.x-.023+p.y*.59)*.56+abs(p.y)-.198,p.y+.079);
+  float mask=cover(min(body,min(fin,tail))*vRect.z);
+  float sun=sqrt(max(.0,1.-dot(b,b)));
+  vec3 col=mix(vec3(.99,.24,.063),vec3(1.,.74,.06),yellow);
+  float stripe=1.-smoothstep(.083,.18,abs(b.x+b.y*.22+.42));
+  col=mix(col,vec3(.99,.96,.83),stripe*.86+smoothstep(.05,1.,b.y)*.43);
+  col=mix(col,vec3(.035,.064,.11),yellow*(1.-smoothstep(.08,.23,abs(b.x+.17*b.y-.51))));
+  col*=.52+.48*sun-.25*b.y;
+  col+=vec3(.95,.96,.87)*.34*pow(max(0.,sun-.3*b.y),11.);
+  float eye=length(p-vec2(.33,-.023));
+  col=mix(col,vec3(1.,.88,.51),cover((eye-.039)*vRect.z));
+  col=mix(col,vec3(.018,.035,.061),cover((eye-.027)*vRect.z));
+  if(vCoord.z>.5)col=vec3(.012,.071,.113);
+  else col=mix(col,vec3(.018,.27,.36),.14);
+  float alpha=mask*vInk.a;
+  return vec4(clamp(col,0.,1.)*alpha,alpha);
 }
 
-float hash(vec2 p) {
-  vec3 p3=fract(p.xyx*vec3(.1031,.1030,.0973));
-  p3+=dot(p3,p3.yzx+33.33);
-  return fract((p3.x+p3.y)*p3.z);
+float scramble2(vec2 p){
+  vec3 h=fract(p.xyx*vec3(.1031,.103,.0973));
+  h+=dot(h,h.yzx+33.33);
+  return fract((h.x+h.y)*h.z);
 }
-float n2(vec2 p) {
-  vec2 i=floor(p);
-  vec2 f=fract(p);
-  vec2 u=f*f*(3.-2.*f);
-  return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);
-}
-float fb(vec2 p) {
-  mat2 m=mat2(1.62,1.23,-1.23,1.62);
-  vec2 s=p;
-  float g=0.;
-  float a=.535;
-  for(int i=0;i<4;i++){
-    g+=a*n2(s);
-    s=m*s+vec2(13.731,2.427);
-    a*=.5;
+// Analytically filter the fine gold windings so a small projection of
+// the mesh reads as light sliding across silk instead of moiré.
+vec4 soundloop() {
+  vec3 gold=vec3(1.,.803,.396), pearl=vec3(1.,.986,.84);
+  if(vKind==19u) {
+    float rad=length(vUV);
+    float aa=max(fwidth(rad),.001);
+    float haze=exp(-dot(vUV*vec2(.92,1.74),vUV*vec2(.92,1.74))*2.);
+    float ring=1.-smoothstep(0.,aa*1.4,abs(rad-.693));
+    float dial=1.-smoothstep(0.,aa*1.1,abs(rad-.718));
+    float angle=atan(vUV.y,vUV.x);
+    float marks=pow(max(0.,cos(angle*112.)),6.);
+    float grain=scramble2(floor(vUV*165.));
+    float dust=smoothstep(.997,1.,grain)*.34;
+    float shine=smoothstep(.3,1.,sin(angle*3.-vInfo.x*2.));
+    float fade=1.-smoothstep(.71,.84,abs(vUV.y));
+    float alpha=(.137*ring+.24*dial*marks+dust)*(.32+.68*shine)*fade;
+    return vec4(gold*alpha+vec3(.050,.068,.081)*haze,alpha+.078*haze)*vInk.a;
   }
-  return g;
-}
-float sat(float x) {return clamp(x,0.,1.);}
-float pulse(float x) {return exp(-x*x);}
-float waves(vec2 p,float t) {
-  vec2 q=p+vec2(1.46*fb(p*.67+vec2(.6*cos(t),.4*sin(t))),1.42*fb(p*.82-vec2(.45*sin(t),.6*cos(t))));
-  float h=fb(q+vec2(.14*cos(2.*t),.15*sin(t*2.)));
-  return .30*h+.34*pulse((h-.54)*8.)+.56*pulse((h-.54)*28.);
-}
-vec4 water(vec2 uv,float phase,vec2 gaze,float aspect) {
-  float waveTime=phase*tau;
-  float sun=.208+.031*sin(waveTime);
-  vec2 ray=uv+gaze*.02325;
-  float pool=(ray.x-sun-.23*ray.y)/(.255+ray.y*.54);
-  float light=pulse(pool*1.05);
-  float shaft=(ray.x-sun)/(.4+ray.y*.86);
-  float caustic=n2(vec2(shaft*6.2,2.46+.56*sin(waveTime*2.)))+.53*n2(vec2(shaft*21.3+sin(waveTime),5.+.65*cos(waveTime)))+.21*n2(vec2(shaft*64.6,1.87+.52*sin(waveTime)));
-  float beam=(.20+.80*pow(sat(caustic*.86),3.1))*light*exp(-ray.y*2.3);
-  float rip=ray.y+.022*(fb(ray*vec2(17.,45.)+sin(waveTime))-.4);
-  vec2 pos=vec2((ray.x-sun)*aspect*.86,.52)/max(.042,.32-rip);
-  float wave=waves(pos*2.64,waveTime);
-  vec3 aqua=vec3(.018,.71,.7);
-  vec3 color=mix(vec3(.006,.036,.099),vec3(.012,.29,.48),exp(-ray.y*2.7));
-  color+=aqua*(.21+.69*light)*exp(-3.68*ray.y);
-  color+=vec3(.28,.83,.84)*beam*1.18;
-  color+=vec3(.47,.79,.96)*pulse((ray.x-sun)*5.1)*exp(-ray.y*9.);
-  vec3 sparkle=vec3(.65,.96,1.)*wave*1.85*(.28+.72*light);
-  color=mix(color,color*(.28+.39*wave)+sparkle*.85,1.-smoothstep(.015,.247,rip));
-  color+=vec3(.16,.76,.83)*.26*beam;
-  float nav=1.-smoothstep(.05,.19,uv.y);
-  float text=smoothstep(.057,.255,uv.y)*(1.-smoothstep(.14,.46,abs(uv.x-.5)));
-  color*=(1.-.78*nav)*(1.-.70*text);
-  float a=(1.-smoothstep(.44,.68,uv.x))*(1.-smoothstep(.12,.223,uv.y));
-  vec3 lit=clamp(color,vec3(0.),vec3(1.));
-  return vec4(lit*a,a);
+  if(vKind==21u) {
+    float d=dot(vUV,vUV);
+    float flare=exp(-abs(vUV.x*vUV.y)*320.)*max(0.,1.-sqrt(d));
+    float a=exp(-d*15.)+.24*exp(-d*3.);
+    a=mix(a*(.56+.51*vCoord.x)*(1.-.46*vCoord.z),flare+.54*exp(-d*8.),vCoord.y);
+    return vec4(mix(gold,pearl,vCoord.x)*min(a,1.),min(a,1.))*vInk.a;
+  }
+  vec3 N=normalize(cross(dFdx(vCoord),dFdy(vCoord)));
+  float a=vUV.x, v=vUV.y;
+  float light=abs(dot(N,normalize(vec3(-.33,.61,.82))));
+  float gloss=pow(light,6.);
+  float facing=abs(N.z);
+  float energy=pow(max(0.,cos(3.*a-4.*vInfo.x+.35*v)),10.);
+  float width=clamp(vInfo.y/7.4,10.,29.);
+  float yarn=(v+.024*sin(4.*a+3.*vInfo.x))*.5*floor(width);
+  float aa=max(fwidth(yarn),.001);
+  float strand=1.-smoothstep(.05,.05+aa*.66,abs(fract(yarn+.5)-.5));
+  strand=mix(strand,.31,smoothstep(.46,1.,aa));
+  float edge=1.-smoothstep(.002,.002+max(fwidth(v)*1.65,.036),1.-abs(v));
+  float spark=pow(max(0.,sin(16.*a+v*2.-vInfo.x*14.)),14.);
+  float angle=clamp(.24+.52*gloss+.32*energy+.4*edge+.57*(1.-facing),0.,1.);
+  float opacity=.087+.14*light+strand*(.52+.36*gloss+.37*energy)+.93*edge+.53*(1.-facing);
+  vec3 col=mix(gold,pearl,angle);
+  col+=vec3(.11,.132,.19)*(spark+gloss);
+  opacity=clamp(opacity,0.,1.)*vInk.a;
+  return vec4(clamp(col,0.,1.)*opacity,opacity);
 }
 
 void main() {
   vec2 pos=vec2(gl_FragCoord.x/uScale,uSize.y-gl_FragCoord.y/uScale);
   uint k=vKind;
+  if(k>=19u && k<=21u){frag=soundloop();return;}
   if(k==10u) {
     float a=smoothstep(0.,.15,min(vUV.y,1.-vUV.y))*.123*(1.-uScene.y);
     frag=vec4(0.,0.,0.,a);return;
   }
   if(k==11u || k==12u){frag=manta(pos/uSize);return;}
-  if(k==18u){frag=water(pos/uSize,vInfo.x,uintBitsToFloat(vSecond),uSize.x/uSize.y);return;}
   if(k==13u){frag=fish();return;}
+  if(k==22u){
+    vec2 p=vUV*2.-1.;
+    float r=length(p);
+    float aa=max(.013,2./(vRect.z*uScale));
+    float edge=1.-smoothstep(.0,aa*1.22,abs(r-.87));
+    float glint=1.-smoothstep(.03,.19+aa,length(p+vec2(.34,.49)));
+    float a=vInk.a*min(1.,edge*(.32+.27*abs(p.y))+glint*.94+.07*max(0.,1.-r));
+    frag=vec4(mix(vec3(.32,.78,.93),vec3(.92,1.,1.),glint)*a,a);
+    return;
+  }
   if(k==16u){
     float fade=1.-vUV.y, x=2.*vUV.x-1.;
     float a=fade*fade*max(0.,1.-x*x)*vInk.a;

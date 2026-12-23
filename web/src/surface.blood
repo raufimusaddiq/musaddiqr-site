@@ -50,6 +50,7 @@ pub fn close_surface(handle:u64) -> bool {
 }
 
 priv fn describe(s:State,id:u64) -> str {
+    if id==45 {return "Explore Soundloop"}
     if id==44 {return "Explore projects"}
     if id>=14 && id<=19 {return gal_name(id-14)}
     if id>=34 && id<=39 {return "${gal_name(id-34)} on GitHub"}
@@ -99,7 +100,7 @@ priv fn describe(s:State,id:u64) -> str {
 priv fn trigger(mut app:Browser,id:u64) {
     if id==0 || id==28 || id==29 {return}
     if id==7 && app.s.reduced {app.s.reduced=false;app.s.paused=false;return}
-    if (id==2 || id==290) && app.s.scroll<0.01 && !app.s.reduced && !app.s.paused {
+    if id==2 && app.s.scroll<0.01 && !app.s.reduced && !app.s.paused {
         app.s.opening=true
         app.s.leave=0.0
         app.s.target=0.0
@@ -111,7 +112,6 @@ priv fn trigger(mut app:Browser,id:u64) {
     if id==51 {app.reveal=1.0;app.s.leave=1.0;return}
     if id==512 {action(mut app.s,42);return}
     if id==275 {action(mut app.s,5);return}
-    if id==290 {action(mut app.s,2);return}
     if id>=269 && id<=274 {
         app.s.project=id-269
         action(mut app.s,10)
@@ -239,6 +239,7 @@ priv fn route(mut app:Browser,kind:u32,mods:u32,a:i32,b:i32) {
                 if dx+dy_abs>7.0 {app.moved=true}
                 if app.moved {
                     if app.axis==0 {app.axis=if dy_abs>=dx {1} else {-1}}
+                    if app.axis== -1 && app.press==10 && app.s.project==0 {app.s.turning=true}
                     if app.axis==1 {
                         if !app.s.sonar {app.s.touching=false}
                         app.drag_max=std.f64.max(app.drag_max,dy_abs)
@@ -285,6 +286,7 @@ priv fn route(mut app:Browser,kind:u32,mods:u32,a:i32,b:i32) {
             app.intro=app.s.opening
             app.rest=false
             app.press=at_point(app,x,y)
+            app.s.turning=loop_open(app.s) && app.press==0
             app.s.touching=app.s.modal==0 && (app.press==0 || app.press==1)
             if app.press==40 {
                 seek_tide(mut app.s,app.hits,x)
@@ -334,6 +336,7 @@ priv fn route(mut app:Browser,kind:u32,mods:u32,a:i32,b:i32) {
                 if !app.moved && !slider && at_point(app,x,y)==id {trigger(mut app,id)}
             }
             app.down=false
+            app.s.turning=false
             app.s.touching=false
             app.s.drag=false
             app.axis=0
@@ -346,7 +349,7 @@ priv fn route(mut app:Browser,kind:u32,mods:u32,a:i32,b:i32) {
             let id=if (a==13 || a==32) && app.focus!=0 {app.focus} else {key(mut app.s,a)}
             trigger(mut app,id)
         }
-        12=>{app.down=false;app.s.touching=false;app.s.drag=false;app.axis=0;app.vel=0.0;app.glide=0.0;app.focus=0;app.rest=compact(app.s)}
+        12=>{app.down=false;app.s.turning=false;app.s.touching=false;app.s.drag=false;app.axis=0;app.vel=0.0;app.glide=0.0;app.focus=0;app.rest=compact(app.s)}
         17=>{
             app.glide=0.0
             if mods==1 && a>0 {trigger(mut app,a.to_u64())}
@@ -392,7 +395,7 @@ pub fn step_surface(handle:u64,now:u64,kind:u32,mods:u32,a:i32,b:i32,mut header:
     let settle_rest=app.rest && app.s.modal==0 && !app.s.paused && !app.s.reduced && compact(app.s)
     let rest_yaw=app.s.yaw
     let rest_tilt=app.s.tilt
-    if app.s.modal==0 {step(mut app.s,dt)}
+    if app.s.modal==0 || loop_open(app.s) {step(mut app.s,dt)}
     glide_step(mut app,dt)
     if settle_rest && app.s.modal==0 && !app.s.paused && !app.s.reduced && compact(app.s) {
         let decay=std.f64.exp(-6.0*dt)
@@ -402,9 +405,20 @@ pub fn step_surface(handle:u64,now:u64,kind:u32,mods:u32,a:i32,b:i32,mut header:
     if entering && !app.s.opening {app.reveal=0.0}
     else {app.reveal=clamp01(app.reveal+dt/1.73)}
     if app.s.reduced || app.s.paused || app.s.sonar || app.s.target>0.0 || app.s.modal>0 {app.reveal=1.0}
+    if app.c.backend==2 && app.s.modal==0 && !app.s.opening && !app.s.sonar && app.s.scroll<0.5 {
+        water_step(mut app.c.water,app.s,dt)
+        header[26]=4096
+    }
+    if app.c.backend==2 && app.s.modal==0 && !app.s.opening && !app.s.sonar && app.s.scroll<1.15 {
+        header[27]=app.c.colony.len().to_u32()
+    }
+    header[28]=(app.s.mx+0.5).to_f32().to_bits()
+    header[29]=(app.s.my+0.5).to_f32().to_bits()
+    header[30]=std.f64.max(app.s.pull,app.s.wake).to_f32().to_bits()
+    header[31]=if app.s.sonar {1} else if app.s.modal!=0 {2} else {0}
     render(mut app)
     if app.half_size {scale_planes(mut app.c)}
-    if app.s.modal!=0 {header[1]=64}
+    if app.s.modal!=0 {header[1]=if loop_open(app.s) && !app.s.reduced && !app.s.paused {68} else {64}}
     if app.focus!=0 {
         for ctl in app.c.controls {
             if ctl.id==app.focus && (ctl.flags&8)==0 {header[14]=app.focus.to_u32();break}
@@ -466,4 +480,30 @@ pub fn read_surface_names(handle:u64,mut out:[u8]) -> u32 {
     let .Some(app)=std.hot.try_box_take<Browser>(handle) else {return 0}
     defer {std.hot.box_put(handle,move app)}
     copy_plane(app.c.names.view_of(),mut out)
+}
+
+
+// Two read-only extensions to Blood's frame ABI. The coral mesh is copied
+// once per browser session; only the small water field changes each frame.
+@export("select_renderer")
+pub fn select_renderer(handle:u64,backend:u32) -> u32 {
+    if backend>2 {return 0}
+    let .Some(app)=std.hot.try_box_take<Browser>(handle) else {return 0}
+    app.c.backend=backend
+    std.hot.box_put(handle,move app)
+    1
+}
+
+@export("read_surface_water")
+pub fn read_surface_water(handle:u64,mut out:[u8]) -> u32 {
+    let .Some(app)=std.hot.try_box_take<Browser>(handle) else {return 0}
+    defer {std.hot.box_put(handle,move app)}
+    water_bytes(app.c.water,mut out)
+}
+
+@export("read_surface_colony")
+pub fn read_surface_colony(handle:u64,mut out:[Branch]) -> u32 {
+    let .Some(app)=std.hot.try_box_take<Browser>(handle) else {return 0}
+    defer {std.hot.box_put(handle,move app)}
+    copy_plane(app.c.colony.view_of(),mut out)
 }

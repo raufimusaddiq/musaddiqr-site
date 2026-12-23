@@ -1,0 +1,104 @@
+namespace reef
+
+// The two lobes meet in the projection. They are separated along Z, so
+// turning the ribbon reveals both arcs of the crossing.
+priv fn loop_project(a:f64,v:f64,t:f64,yaw:f64,pitch:f64) -> P3 {
+    let x=std.f64.sin(a)
+    let twist=2.0*a+0.75*std.f64.sin(2.0*t)+0.45*std.f64.cos(a+t)
+    let u=v*(0.044+0.19*x*x)
+    let xx=x+u*std.f64.cos(a)*0.26
+    let y=0.445*std.f64.sin(2.0*a)+u*std.f64.cos(twist)
+    let z=0.28*std.f64.cos(a)+u*std.f64.sin(twist)
+    let q=xx*std.f64.cos(yaw)+z*std.f64.sin(yaw)
+    let h=z*std.f64.cos(yaw)-xx*std.f64.sin(yaw)
+    let j=y*std.f64.cos(pitch)-h*std.f64.sin(pitch)
+    let depth=h*std.f64.cos(pitch)+y*std.f64.sin(pitch)
+    let k=1.0/(1.0-0.21*depth)
+    P3{x:q*k,y:j*k,z:depth}
+}
+
+priv fn loop_wire(mut c:Canvas,cx:f64,cy:f64,r:f64,t:f64,yaw:f64,pitch:f64,alpha:f64) {
+    let tiny=r<36.0
+    let strands:u64=if tiny {2} else {9}
+    let steps:u64=if tiny {28} else {92}
+    for j in 0..strands {
+        let v=2.0*j.to_f64()/(strands-1).to_f64()-1.0
+        let p=loop_project(0.0,v,t,yaw,pitch)
+        for i in 1..=steps {
+            let a=OCEAN_TAU*i.to_f64()/steps.to_f64()
+            let q=loop_project(a,v,t,yaw,pitch)
+            let edge=j==0 || j==strands-1
+            let light=0.35+0.3*std.f64.sin(5.0*a-3.0*t+v)+0.23*q.z
+            let weight=if edge {std.f64.max(1.0,r*0.009)} else {std.f64.max(0.65,r*0.005)}
+            line(mut c,cx+r*p.x,cy-r*p.y,cx+r*q.x,cy-r*q.y,weight,if edge {0xfff8d5} else {0xffda79},alpha*clamp01(if edge {0.95} else {light+0.18}))
+            p=q
+        }
+    }
+    if !tiny {
+        for i in 0..115 {
+            let k=i.to_f64()
+            let a=k*2.39996+t
+            let q=loop_project(a,1.6*std.f64.sin(k*7.7),t,yaw,pitch)
+            let offset=r*0.071*std.f64.sin(k*3.1+t*2.0)
+            dot(mut c,cx+r*q.x+offset,cy-r*q.y+offset,std.f64.max(0.64,r*0.007),0xffefae,alpha*0.84)
+        }
+    }
+}
+
+priv fn soundloop(mut c:Canvas,s:State,b:Box,alpha:f64,tiny:bool) {
+    let enlarged=s.modal==1
+    let t=s.phase*OCEAN_TAU
+    let yaw=if tiny {0.0} else {s.loop_turn+s.yaw*0.67+0.15*std.f64.sin(t*2.0)}
+    let pitch=if tiny {0.0} else {s.loop_pitch+s.tilt*0.31+0.094*std.f64.cos(t*3.0)}
+    let cx=b.x+b.w*0.5
+    let cy=b.y+b.h*(if tiny {0.5} else {0.40})
+    let wide=enlarged && compact(s)
+    let r=b.w*(if tiny {0.363} else if wide {0.39} else if enlarged {0.30} else {0.279})
+    if tiny {
+        fill(mut c,b,5.0,0x050f1c,1.0)
+        loop_wire(mut c,cx,cy,r,t,0.0,0.0,alpha)
+        return
+    }
+    if s.sonar {fill(mut c,b,12.0,0x040e1a,0.94)}
+    if !wide {
+        for j in 0..2 {
+            let side=if j==0 {-1.0} else {1.0}
+            for i in 0..31 {
+                let f=i.to_f64()/30.0-0.5
+                let signal=std.f64.pow(0.5+0.5*std.f64.sin(122.0*f+t*11.0+side)*std.f64.sin(44.0*f-t*16.0),2.0)
+                let h=r*(0.008+0.116*signal*(1.0-4.0*f*f))
+                let x=cx+side*r*(1.30+f*0.385)
+                line(mut c,x,cy-h,x,cy+h,std.f64.max(0.65,r*0.004),0xffc861,alpha*(0.34+0.39*signal))
+            }
+        }
+    }
+    // Measure both edges after perspective projection. Keep the type in
+    // place while the strip turns, even when seen almost edge-on.
+    let extent=0.65
+    for i in 0..48 {
+        let a=OCEAN_TAU*i.to_f64()/48.0
+        let left=loop_project(a,-1.0,t,yaw,pitch)
+        let right=loop_project(a,1.0,t,yaw,pitch)
+        extent=std.f64.max(extent,std.f64.max(std.f64.abs(left.y),std.f64.abs(right.y)))
+    }
+    loop_mesh(mut c,b,cx,cy,r*0.65/extent,t,yaw,pitch,alpha)
+    let sy=cy+r*1.0
+    text(mut c,"soundloop",cx,sy,r*0.335,BOLD,0xffefbb,alpha,1)
+}
+
+priv fn gallery_visual(mut c:Canvas,s:State,id:u64,b:Box,alpha:f64,radius:f64) {
+    if id==13 {
+        let visible=intersect(bounds(c.tx,b),c.tx.clip)
+        if visible.w>0.0 && visible.h>0.0 {soundloop(mut c,s,b,alpha,false)}
+    } else {gal_shot(mut c,id,b,alpha,radius)}
+}
+
+test "Soundloop is a closed 3D ribbon with a separated crossing" {
+    let a=loop_project(0.0,0.0,0.0,0.0,0.0)
+    let b=loop_project(OCEAN_TAU*0.5,0.0,0.0,0.0,0.0)
+    let c=loop_project(OCEAN_TAU,0.0,0.0,0.0,0.0)
+    assert std.f64.abs(a.x-b.x)<0.00001 && a.z-b.z>0.50
+    assert std.f64.abs(a.x-c.x)<0.00001 && std.f64.abs(a.z-c.z)<0.00001
+    let turned=loop_project(0.0,0.0,0.0,0.9,0.0)
+    assert turned.x>0.15
+}

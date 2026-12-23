@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mobile touch regression check: opening, title, sonar, Richmod coffee demo."""
+"""Mobile touch regression check: opening, title, Soundloop, sonar, Richmod coffee demo."""
 import json, os, sys
 from playwright.sync_api import sync_playwright
 
@@ -65,7 +65,11 @@ def main():
                     and title['visibility'] == 'visible' and title['opacity'] > 0.5), f'title hidden: {title}'
             assert (title['sig_display'] != 'none' and title['sig_visibility'] == 'visible'
                     and title['sig_width'] > 0 and title['sig_height'] > 0), f'signature hidden: {title}'
+            page.wait_for_selector('#access [aria-label="Explore Soundloop"]')
+            assert page.locator('#link34').get_attribute('href') == 'https://github.com/raufimusaddiq/soundloop'
+            assert page.locator('#work h3').first.inner_text() == 'Soundloop'
             tap_selector(page, '#signature h1 span:nth-of-type(8)', 'title second line')
+            page.wait_for_selector('#access [aria-label="Soundloop"]')
             page.wait_for_selector(':is(#access,#access-overlay) [aria-label="Richmod"]')
             tap_selector(page, ':is(#access,#access-overlay) [aria-label="Richmod"]', 'Richmod')
             page.wait_for_selector(':is(#access,#access-overlay) [aria-label="Try the coffee demo"]')

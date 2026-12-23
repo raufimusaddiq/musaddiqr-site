@@ -284,7 +284,7 @@ fn fish(uv:vec2f,info:vec2f,ink:vec4f,extent:f32)->vec4f{
 
 // Refract the bright patch above the reef, blending the moving surface
 // into the matching production water pass at the sides and at depth.
-// The noise and wave equations are from site/assets/ocean.wgsl.
+// WebGPU approximation of surface refraction for the upper light pool.
 fn hash(p:vec2f)->f32 {
   var p3=fract(p.xyx*vec3f(.1031,.1030,.0973));
   p3+=dot(p3,p3.yzx+33.33);
