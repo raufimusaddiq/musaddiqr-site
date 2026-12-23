@@ -9,9 +9,6 @@ services:
     command: caddy file-server --root /srv/site --listen :8080
     volumes:
       - ./site:/srv/site:ro
-      # Rendered motion lives in the repo at motion/out; mounted where the page
-      # asks for it, so the videos are not duplicated into site/.
-      - ./motion/out:/srv/site/assets/motion:ro
     ports:
       - "127.0.0.1:8280:8080"
     networks:
