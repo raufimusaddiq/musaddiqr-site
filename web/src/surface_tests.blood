@@ -487,3 +487,39 @@ test "each project colors the light and Contact rises back to the reef" {
     ocean(mut c,s)
     assert (c.shapes[0].radii&0xffffffff)==0xff7529
 }
+
+test "touching a page that is still settling never moves it" {
+    let handle=open_surface(390.0f32,844.0f32,false)
+    let .Some(app)=std.hot.try_box_take<Browser>(handle) else {assert false;return}
+    app.s.opening=false
+    app.s.leave=1.0
+    app.s.scroll=2.4
+    app.s.target=3.0
+    route(mut app,4,0,3200,8000)
+    assert app.s.target==2.4
+    route(mut app,3,0,3200,7680)
+    assert std.f64.abs(app.s.scroll-2.4)<0.06
+    route(mut app,12,0,0,0)
+    // A tap lets it carry on to the page it was heading for.
+    app.s.scroll=2.4
+    app.s.target=3.0
+    route(mut app,4,0,3200,8000)
+    route(mut app,5,0,3200,8000)
+    assert app.s.target==3.0
+    std.hot.box_put(handle,move app)
+    assert close_surface(handle)
+}
+
+test "a snap starts at the speed of the finger and never overshoots" {
+    let x=2.3
+    let v=1.5
+    let first=true
+    for i in 0..120 {
+        let (nx,nv)=spring_step(x,v,3.0,0.016)
+        if first {assert nx-x<0.045 && nx-x>0.015;first=false}
+        assert nx>=x && nx<=3.0
+        x=nx
+        v=nv
+    }
+    assert 3.0-x<0.0001
+}

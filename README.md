@@ -39,4 +39,6 @@ docker compose -p musaddiqr-site up -d    # http://127.0.0.1:8280
 python3 scripts/check-web.py http://127.0.0.1:8280/ chromium    # needs Playwright
 ```
 
+Open the page with `?fps` to read frame times on a real phone. Nothing is sent anywhere.
+
 Fonts and Blood's host keep their own licenses, in `art/` and `web/notices/`.

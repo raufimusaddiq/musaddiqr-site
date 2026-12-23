@@ -15,6 +15,7 @@ uniform vec3 uBeam;
 uniform sampler2D uWater;
 uniform sampler2D uRelief;
 uniform sampler2D uRock;
+uniform sampler2D uNoise;
 out vec4 frag;
 
 const float tau=6.283185307;
@@ -34,9 +35,11 @@ float hash(vec2 p) {
 }
 float n2(vec2 p) {
   vec2 i=floor(p);
-  vec2 f=fract(p);
+  vec2 f=p-i;
   vec2 u=f*f*(3.-2.*f);
-  return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);
+  vec4 c=texelFetch(uNoise,ivec2(i)&255,0); // see noise.frag
+  vec2 m=mix(c.xz,c.yw,u.x);
+  return mix(m.x,m.y,u.y);
 }
 float fb(vec2 p) {
   mat2 m=mat2(1.62,1.23,-1.23,1.62);

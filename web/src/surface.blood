@@ -24,6 +24,10 @@ priv struct Browser {
     glide:f64 = 0.0
     last_ns:u64 = 0
     last_y:f64 = 0.0
+    hold:f64 = 0.0
+    spring:bool = false
+    goal:f64 = 0.0
+    speed:f64 = 0.0
     intro:bool = false
     rest:bool = false
 }
@@ -156,6 +160,39 @@ priv fn drag_scroll(mut app:Browser,dy:f64) {
     }
 }
 
+// A settling page starts at the speed it was let go with and slows into
+// place: a critically damped spring, so it can't swing past the page.
+priv const STIFF:f64=10.0
+priv fn spring_step(x:f64,v:f64,goal:f64,dt:f64) -> (f64,f64) {
+    let off=x-goal
+    let most=STIFF*std.f64.abs(off)
+    // Only the speed away from the page may exceed what the spring can stop.
+    let v0=if off<0.0 {std.f64.min(v,most)} else {std.f64.max(v,-most)}
+    let pull=(v0+STIFF*off)*dt
+    let fade=std.f64.exp(-STIFF*dt)
+    (goal+(off+pull)*fade,(v0-STIFF*pull)*fade)
+}
+
+priv fn settle_to(mut app:Browser,v:f64) {
+    if app.s.paused || app.s.reduced {return}
+    app.spring=true
+    app.goal=app.s.target
+    app.speed=std.f64.max(-5.0,std.f64.min(5.0,v))
+}
+
+// The speed of the finger over the last few samples. One touch sample alone
+// is noisy, and two that land together say nothing.
+priv fn track(mut app:Browser,y:f64) {
+    if app.now<=app.last_ns {return}
+    let span=(app.now-app.last_ns).to_f64()/1000000000.0
+    if span<0.004 {return}
+    let v=std.f64.max(-6000.0,std.f64.min(6000.0,(app.last_y-y)/span))
+    let k=if app.vel==0.0 {1.0} else {1.0-std.f64.exp(-span/0.03)}
+    app.vel+=(v-app.vel)*k
+    app.last_ns=app.now
+    app.last_y=y
+}
+
 priv fn glide_step(mut app:Browser,dt:f64) {
     if app.glide==0.0 {return}
     if app.s.modal!=0 || app.s.sonar || app.s.opening || app.s.paused || app.s.reduced || app.down {
@@ -171,12 +208,14 @@ priv fn glide_step(mut app:Browser,dt:f64) {
     if std.f64.abs(moved)<std.f64.abs(d)*0.5 {app.glide=0.0;return}
     app.glide*=std.f64.exp(-5.0*dt)
     if std.f64.abs(app.glide)<0.015 {
+        let v=app.glide
         app.glide=0.0
         if in_projects(app.s.target) {
             let target=page_round(app.s.target)
             let delta=target-app.s.target
             if delta!=0.0 {scroll_by(mut app.s,delta)}
             app.s.target=target
+            settle_to(mut app,v)
         }
     }
 }
@@ -208,6 +247,11 @@ priv fn settle_drag(mut app:Browser,x:f64,y:f64) {
     if delta!=0.0 {scroll_by(mut app.s,delta)}
     app.s.target=target
     if app.s.paused || app.s.reduced {app.s.scroll=target}
+    settle_to(mut app,if age<=0.15 {app.vel/pitch(mut app)} else {0.0})
+}
+
+priv fn release_hold(mut app:Browser) {
+    if app.s.modal==0 && !app.s.opening && !app.s.sonar {app.s.target=app.hold}
 }
 
 priv fn route(mut app:Browser,kind:u32,mods:u32,a:i32,b:i32) {
@@ -241,13 +285,7 @@ priv fn route(mut app:Browser,kind:u32,mods:u32,a:i32,b:i32) {
                             if app.s.opening {action(mut app.s,1)}
                         } else {
                             let dy=app.prev_y-y
-                            if app.now>app.last_ns {
-                                let span=(app.now-app.last_ns).to_f64()/1000000000.0
-                                let v=(app.last_y-y)/span
-                                app.last_y=y
-                                app.vel=std.f64.max(-6000.0,std.f64.min(6000.0,v))
-                                app.last_ns=app.now
-                            }
+                            track(mut app,y)
                             if dy!=0.0 {drag_scroll(mut app,dy)}
                             app.prev_y=y
                         }
@@ -270,7 +308,11 @@ priv fn route(mut app:Browser,kind:u32,mods:u32,a:i32,b:i32) {
             app.down=true
             app.moved=false
             app.drag_max=0.0
+            // Catch a moving page where it is. A tap lets it carry on.
             app.drag_from=app.s.target
+            app.hold=app.s.target
+            app.spring=false
+            if app.s.modal==0 && !app.s.opening && !app.s.sonar {app.s.target=app.s.scroll}
             app.down_ns=app.now
             app.axis=0
             app.vel=0.0
@@ -299,19 +341,14 @@ priv fn route(mut app:Browser,kind:u32,mods:u32,a:i32,b:i32) {
                 if app.axis==0 {
                     app.axis=if dy_abs>=dx && dy_abs>7.0 {1} else {-1}
                 }
+                if app.axis!=1 {release_hold(mut app)}
                 if !slider {
                     app.drag_max=std.f64.max(app.drag_max,dy_abs)
                     if app.moved {
                         if intro {
                             if app.s.opening && app.axis==1 {action(mut app.s,1)}
                         } else if app.axis==1 {
-                            if app.now>app.last_ns && app.last_y!=y {
-                                let span=(app.now-app.last_ns).to_f64()/1000000000.0
-                                let v=(app.last_y-y)/span
-                                app.vel=std.f64.max(-6000.0,std.f64.min(6000.0,v))
-                                app.last_ns=app.now
-                                app.last_y=y
-                            }
+                            if app.last_y!=y {track(mut app,y)}
                             let dy=app.prev_y-y
                             if dy!=0.0 {drag_scroll(mut app,dy)}
                             app.prev_y=y
@@ -343,7 +380,7 @@ priv fn route(mut app:Browser,kind:u32,mods:u32,a:i32,b:i32) {
             let id=if (a==13 || a==32) && app.focus!=0 {app.focus} else {key(mut app.s,a)}
             trigger(mut app,id)
         }
-        12=>{app.down=false;app.s.turning=false;app.s.touching=false;app.s.drag=false;app.axis=0;app.vel=0.0;app.glide=0.0;app.focus=0;app.rest=compact(app.s)}
+        12=>{if app.down && app.axis!=1 {release_hold(mut app)};app.down=false;app.s.turning=false;app.s.touching=false;app.s.drag=false;app.axis=0;app.vel=0.0;app.glide=0.0;app.focus=0;app.rest=compact(app.s)}
         17=>{
             app.glide=0.0
             if mods==1 && a>0 {trigger(mut app,a.to_u64())}
@@ -389,7 +426,18 @@ pub fn step_surface(handle:u64,now:u64,kind:u32,mods:u32,a:i32,b:i32,mut header:
     let settle_rest=app.rest && app.s.modal==0 && !app.s.paused && !app.s.reduced && compact(app.s)
     let rest_yaw=app.s.yaw
     let rest_tilt=app.s.tilt
+    let from=app.s.scroll
     if app.s.modal==0 || loop_open(app.s) {step(mut app.s,dt)}
+    if app.spring {
+        if app.down || app.s.modal!=0 || app.s.paused || app.s.reduced || app.s.target!=app.goal {
+            app.spring=false
+        } else if dt>0.0 {
+            let (x,v)=spring_step(from,app.speed,app.goal,dt)
+            app.s.scroll=std.f64.max(0.0,std.f64.min(last_page(app.s),x))
+            app.speed=v
+            if std.f64.abs(x-app.goal)<0.00005 {app.s.scroll=app.goal;app.spring=false}
+        }
+    }
     glide_step(mut app,dt)
     if settle_rest && app.s.modal==0 && !app.s.paused && !app.s.reduced && compact(app.s) {
         let decay=std.f64.exp(-6.0*dt)

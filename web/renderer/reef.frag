@@ -223,7 +223,8 @@ void main() {
     float ends=cover(abs(at.x)-ext.x);
     frag=vec4(srgb(col,1.).rgb*body,a)*ends;
     return;
-  }  if(k==24u){
+  }
+  if(k==24u){
     frag=texture(uAtlas,vInfo+clamp(vUV,0.,1.)*uintBitsToFloat(vSecond));
     return;
   }

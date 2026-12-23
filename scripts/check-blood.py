@@ -396,8 +396,8 @@ def check_host_files(root, base_path, errors):
             continue
         entries.append((digest, rel))
 
-    if len(entries) != 7:
-        errors.append(f"runtime.sha256 must list seven runtime JS files, found {len(entries)}")
+    if len(entries) != 8:
+        errors.append(f"runtime.sha256 must list eight runtime JS files, found {len(entries)}")
     expected = set()
     for digest, rel in entries:
         if rel in expected:
@@ -434,7 +434,7 @@ def check_host_files(root, base_path, errors):
 
     for rel, kind in (("surface.wasm", "wasm"), ("host/ui.wgsl", "wgsl"), ("host/reef.vert","glsl"), ("host/reef.frag","glsl"),
                       ("host/basin.frag","glsl"), ("host/coral.vert","glsl"), ("host/coral.frag","glsl"),
-                      ("host/solid.frag","glsl"), ("host/ridges.frag","glsl")):
+                      ("host/solid.frag","glsl"), ("host/ridges.frag","glsl"), ("host/noise.frag","glsl")):
         target = (base_dir / rel).resolve()
         if not target.is_relative_to(root) or not target.is_file():
             errors.append(f"missing runtime file: {base_path}{rel}")

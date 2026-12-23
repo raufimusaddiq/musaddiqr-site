@@ -7,6 +7,7 @@ uniform float uScroll;
 uniform float uRise;
 uniform vec3 uHand;
 uniform sampler2D uWater;
+uniform sampler2D uNoise;
 uniform sampler2DShadow uSun;
 in vec3 vNormal;
 in vec3 vWorld;
@@ -16,16 +17,12 @@ in float vLength;
 flat in vec4 vTint;
 out vec4 frag;
 
-float hash(vec2 p){
-  vec3 h=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
-  h+=dot(h,h.yzx+33.33);
-  return fract((h.x+h.y)*h.z);
-}
 float noise(vec2 p){
-  vec2 i=floor(p),f=fract(p);
+  vec2 i=floor(p),f=p-i;
   f=f*f*(3.-2.*f);
-  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),
-             mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
+  vec4 c=texelFetch(uNoise,ivec2(i)&255,0); // see noise.frag
+  vec2 m=mix(c.xz,c.yw,f.x);
+  return mix(m.x,m.y,f.y);
 }
 float visibility(float cosine) {
   vec3 q=vSun;

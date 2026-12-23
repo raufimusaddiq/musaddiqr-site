@@ -3,7 +3,10 @@
 @@ -4 +4,2 @@
 -import { load, renderer } from './render.js'
 +import { load } from './render.js'
-+import { renderer, projectMotion, inspectImage } from './webgl.js'
++import { renderer, projectMotion, inspectImage, beat } from './webgl.js'
+@@ -201 +202 @@
+-const setText = (id, text) => { const n = el(id); if (n) n.textContent = text }
++const setText = (id, text) => { const n = el(id); if (n && n.textContent !== text) n.textContent = text }
 @@ -304 +305,5 @@
 -const keyCode = key => key === 'Enter' ? 13
 +// These match the navigation key constants shared with the desktop app.
@@ -14,16 +17,31 @@
 @@ -307 +312 @@
 -  : 0
 +  : 0)
-@@ -899 +904 @@
+@@ -599,3 +604,4 @@
+-        b.style.transform = `translate3d(${x}px,${y}px,0)`
+-        b.style.width = `${w}px`
+-        b.style.height = `${h}px`
++        // Writing an unchanged style still costs a phone its style pass.
++        if (b.atX !== x || b.atY !== y) { b.atX = x; b.atY = y; b.style.transform = `translate3d(${x}px,${y}px,0)` }
++        if (b.atW !== w) { b.atW = w; b.style.width = `${w}px` }
++        if (b.atH !== h) { b.atH = h; b.style.height = `${h}px` }
+@@ -611 +617,4 @@
+-        if (isPlainButton && (c.flags & A11Y_FLAG.selectable)) b.ariaPressed = String(!!(c.flags & A11Y_FLAG.selected))
++        if (isPlainButton && (c.flags & A11Y_FLAG.selectable)) {
++          const pressed = String(!!(c.flags & A11Y_FLAG.selected))
++          if (b.ariaPressed !== pressed) b.ariaPressed = pressed
++        }
+@@ -899 +908 @@
 -    ui = await openWindow(bytes, posFinite(surface.clientWidth), height, matchMedia('(prefers-reduced-motion: reduce)').matches)
 +    ui = await openWindow(bytes, posFinite(surface.clientWidth), height, matchMedia('(prefers-reduced-motion: reduce)').matches, kind)
-@@ -912,0 +918,18 @@
+@@ -912,0 +922,19 @@
 +  // Consume the latest coalesced sample on the same frame as the Blood clock.
 +  // Release is delivered synchronously with its own final position.
 +  let pendingMove = null
 +  let lastPoint = null
-+  function tick() {
++  function tick(now) {
 +    raf = 0
++    if (beat(now)) { raf = requestAnimationFrame(tick); return }
 +    const e = pendingMove
 +    pendingMove = null
 +    if (!e || !point(ev.move, e)) send()
@@ -36,42 +54,74 @@
 +      raf = requestAnimationFrame(tick)
 +    }
 +  }
-@@ -922,0 +946 @@
+@@ -922,0 +951 @@
 +    pendingMove = null
-@@ -985,0 +1010,5 @@
+@@ -966 +995,3 @@
+-  function send(type = 0, mods = 0, a = 0, b = 0, now = performance.now()) {
++  // `quiet` steps Blood without drawing: the next display frame, usually the
++  // same one, draws the result once.
++  function send(type = 0, mods = 0, a = 0, b = 0, now = performance.now(), quiet = false) {
+@@ -984 +1015 @@
+-      paint(frame)
++      if (!quiet) paint(frame)
+@@ -985,0 +1017,5 @@
 +      if (sendSeq === mySeq) {
 +        if (type === ev.down || type === ev.move) lastPoint = [a / 16, b / 16]
 +        projectMotion(surface, frame)
 +        inspectImage(surface, frame, width, height, lastPoint, pointer !== null)
 +      }
-@@ -996,2 +1025,2 @@
+@@ -993 +1029,2 @@
+-    setText('counter', `${++serial} · ${state}`)
++    serial++
++    if (el('counter')) setText('counter', `${serial} · ${state}`)
+@@ -996,2 +1033,2 @@
 -    if (frame.wakeup.kind === 'now') {
 -      raf = requestAnimationFrame(() => { raf = 0; send() })
-+    if (pendingMove || frame.wakeup.kind === 'now') {
++    if (quiet || pendingMove || frame.wakeup.kind === 'now') {
 +      raf = requestAnimationFrame(tick)
-@@ -1018 +1047 @@
+@@ -1018 +1055 @@
 -    if (movePt && !send(ev.move, 0, movePt[0], movePt[1], now)) return false
 +    if (!captureScroll && movePt && !send(ev.move, 0, movePt[0], movePt[1], now)) return false
-@@ -1098 +1127 @@
+@@ -1026,0 +1064 @@
++    box = null
+@@ -1042,0 +1081 @@
++  let box = null
+@@ -1044 +1083,2 @@
+-    const box = surface.getBoundingClientRect()
++    // The surface fills the window. Ask once, not on every touch sample.
++    box ??= surface.getBoundingClientRect()
+@@ -1053 +1093 @@
+-  function point(type, e) {
++  function point(type, e, quiet = false) {
+@@ -1056 +1096 @@
+-    send(type, 0, pt[0], pt[1])
++    send(type, 0, pt[0], pt[1], performance.now(), quiet)
+@@ -1098 +1138 @@
 -    setText('renderer', kind === 'WebGPU' ? 'WebGPU uses the shared WGSL shader' : 'Canvas 2D draws the shapes here')
 +    setText('renderer', kind)
-@@ -1100,0 +1130,7 @@
+@@ -1100,0 +1141,7 @@
 +      // A short drag can end before the first animation frame. Preserve
 +      // its direction and last position before Blood decides tap vs. drag.
 +      if (pendingMove) {
 +        const move = pendingMove
 +        pendingMove = null
-+        point(ev.move, move)
++        point(ev.move, move, true)
 +      }
-@@ -1110,0 +1147 @@
+@@ -1102 +1149 @@
+-      if (!point(ev.up, e)) send(ev.cancel)
++      if (!point(ev.up, e, true)) send(ev.cancel)
+@@ -1110,0 +1158 @@
 +      pendingMove = null
-@@ -1149 +1186 @@
+@@ -1140 +1188 @@
+-      const frame = send(ev.down, 0, pt[0], pt[1])
++      const frame = send(ev.down, 0, pt[0], pt[1], performance.now(), true)
+@@ -1149 +1197 @@
 -      if (e.isPrimary && (pointer === null || e.pointerId === pointer)) point(ev.move, e)
 +      if (e.isPrimary && (pointer === null || e.pointerId === pointer)) queueMove(e)
-@@ -1152 +1189 @@
+@@ -1152 +1200 @@
 -    listen(surface, 'pointerleave', () => { if (pointer === null) send(ev.move, 0, -16, -16) })
 +    listen(surface, 'pointerleave', () => { if (pointer === null) { pendingMove = null; send(ev.move, 0, -16, -16) } })
-@@ -1214 +1251,5 @@
+@@ -1214 +1262,5 @@
 -      if (e.key === 'Escape') {
 +      if (navigation.has(e.key)) {
 +        e.preventDefault()
@@ -130,11 +180,13 @@
 +          colony: branchCount ? colony : null,
 --- a/host/render.js
 +++ b/host/render.js
-@@ -9,4 +9,4 @@
+@@ -8,5 +8,5 @@
+-const FACES = {
 -  [FACE.regular]: '400 {s}px system-ui,sans-serif',
 -  [FACE.medium]: '500 {s}px system-ui,sans-serif',
 -  [FACE.semibold]: '600 {s}px system-ui,sans-serif',
 -  [FACE.bold]: '700 {s}px system-ui,sans-serif',
++export const FACES = {
 +  [FACE.regular]: '400 {s}px "Space Grotesk",system-ui,sans-serif',
 +  [FACE.medium]: '500 {s}px "Space Grotesk",system-ui,sans-serif',
 +  [FACE.semibold]: '600 {s}px "Space Grotesk",system-ui,sans-serif',

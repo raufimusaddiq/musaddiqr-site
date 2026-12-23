@@ -37,7 +37,7 @@ cp src/*.blood .build/
 cp host/*.js "$stage/host/"
 (cd "$stage" && sha256sum -c ../host.sha256)
 patch --batch --fuzz=0 -s -d "$stage" -p1 < renderer/host.patch
-cp renderer/{webgl.js,reef.vert,reef.frag,coral.vert,coral.frag,solid.frag,ridges.frag,basin.frag} "$stage/host/"
+cp renderer/{webgl.js,text.js,reef.vert,reef.frag,coral.vert,coral.frag,solid.frag,ridges.frag,noise.frag,basin.frag} "$stage/host/"
 chmod 0755 "$stage"
 cp -R notices "$stage/notices"
 cp public/* "$stage/"
