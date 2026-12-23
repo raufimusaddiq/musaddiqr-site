@@ -1,0 +1,78 @@
+namespace reef
+
+@derive(Copy)
+priv struct Box {
+    x: f64 = 0.0
+    y: f64 = 0.0
+    w: f64 = 0.0
+    h: f64 = 0.0
+}
+
+@derive(Copy)
+priv struct Hit {
+    area: Box = Box {}
+    action: u64 = 0
+}
+priv const DISPLAY: u64 = 0
+priv const BODY: u64 = 1
+priv const BOLD: u64 = 2
+
+priv struct Transform {
+    xx: f64 = 1.0
+    xy: f64 = 0.0
+    yx: f64 = 0.0
+    yy: f64 = 1.0
+    x: f64 = 0.0
+    y: f64 = 0.0
+    clip: Box
+    radius: f64 = 0.0
+}
+
+priv fn save(mut c:Canvas) {c.stack.push(c.tx.clone())}
+priv fn restore(mut c:Canvas) {c.tx=c.stack.pop() ?? c.tx.clone()}
+
+priv fn translate(mut c:Canvas,x:f64,y:f64) {
+    c.tx.x+=x*c.tx.xx+y*c.tx.xy
+    c.tx.y+=x*c.tx.yx+y*c.tx.yy
+}
+
+priv fn scale(mut c:Canvas,x:f64,y:f64) {
+    c.tx.xx*=x
+    c.tx.yx*=x
+    c.tx.xy*=y
+    c.tx.yy*=y
+}
+
+priv fn rotate(mut c:Canvas,a:f64) {
+    let co=std.f64.cos(a)
+    let si=std.f64.sin(a)
+    let t=c.tx.clone()
+    c.tx.xx=t.xx*co+t.xy*si
+    c.tx.xy=t.xy*co-t.xx*si
+    c.tx.yx=t.yx*co+t.yy*si
+    c.tx.yy=t.yy*co-t.yx*si
+}
+
+priv fn bounds(t:Transform,b:Box) -> Box {
+    let x=t.x+b.x*t.xx+b.y*t.xy
+    let y=t.y+b.x*t.yx+b.y*t.yy
+    let w=b.w*t.xx
+    let h=b.h*t.yy
+    let a=b.h*t.xy
+    let k=b.w*t.yx
+    box(x+std.f64.min(w,0.0)+std.f64.min(a,0.0),y+std.f64.min(h,0.0)+std.f64.min(k,0.0),std.f64.abs(w)+std.f64.abs(a),std.f64.abs(h)+std.f64.abs(k))
+}
+
+priv fn intersect(a:Box,b:Box) -> Box {
+    let x=std.f64.max(a.x,b.x)
+    let y=std.f64.max(a.y,b.y)
+    box(x,y,std.f64.min(a.x+a.w,b.x+b.w)-x,std.f64.min(a.y+a.h,b.y+b.h)-y)
+}
+
+priv fn begin_clip(mut c:Canvas,b:Box,radius:f64) {
+    save(mut c)
+    c.tx.clip=intersect(c.tx.clip,bounds(c.tx,b))
+    c.tx.radius=radius
+}
+
+priv fn end_clip(mut c:Canvas) {restore(mut c)}

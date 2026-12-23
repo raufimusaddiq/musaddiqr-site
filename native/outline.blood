@@ -1,0 +1,243 @@
+namespace reef
+
+priv struct Font {
+    em:u64
+    glyphs:Vec<Glyph>
+}
+
+priv struct Glyph {
+    left:f64
+    top:f64
+    advance:f64
+    w:u64
+    h:u64
+    mask:Vec<u8>
+}
+
+@derive(Copy)
+priv struct Point {
+    x:f64
+    y:f64
+    on:bool
+}
+
+@derive(Copy)
+priv struct Edge {
+    x:f64
+    y:f64
+    end:f64
+    slope:f64
+}
+
+priv fn be(data:[u8],p:u64) -> u64 {
+    std.bytes.load_u16_be(data,p).to_u64()
+}
+
+priv fn signed(data:[u8],p:u64) -> i64 {
+    let n=be(data,p).to_i64()
+    if n>32767 { n-65536 } else { n }
+}
+
+priv fn table(data:[u8],tag:u32) -> u64 {
+    for i in 0..be(data,4) {
+        let p=12+16*i
+        if std.bytes.load_u32_be(data,p)==tag {return std.bytes.load_u32_be(data,p+8).to_u64()}
+    }
+    0
+}
+
+priv fn char_id(data:[u8],base:u64,cp:u64) -> u64 {
+    let n=be(data,base+6)/2
+    for i in 0..n {
+        let end=base+14+i*2
+        if cp<=be(data,end) {
+            let start=be(data,end+2+n*2)
+            if cp<start {return 0}
+            let diff=be(data,end+2+n*4)
+            let addr=end+2+n*6
+            let offset=be(data,addr)
+            if offset==0 {return (cp+diff)&65535}
+            let id=be(data,addr+offset+(cp-start)*2)
+            if id==0 {return 0}
+            return (id+diff)&65535
+        }
+    }
+    0
+}
+
+priv fn midpoint(a:Point,b:Point) -> Point {
+    Point{x:(a.x+b.x)*0.5,y:(a.y+b.y)*0.5,on:true}
+}
+
+priv fn edge(mut lines:Vec<Edge>,a:Point,b:Point) {
+    if a.y==b.y {return}
+    let lo=if a.y<b.y {a} else {b}
+    let hi=if a.y<b.y {b} else {a}
+    lines.push(Edge{x:lo.x,y:lo.y,end:hi.y,slope:(hi.x-lo.x)/(hi.y-lo.y)})
+}
+
+priv fn contour(mut lines:Vec<Edge>,path:[Point]) {
+    let n=path.len()
+    if n<2 {return}
+    let first=path[0]
+    let last=path[n-1]
+    let start=if first.on {first} else if last.on {last} else {midpoint(last,first)}
+    let prev=start
+    for i in 0..n {
+        let a=path[i]
+        if a.on {
+            edge(mut lines,prev,a)
+            prev=a
+        } else {
+            let b=path[(i+1)%n]
+            let end=if b.on {b} else {midpoint(a,b)}
+            let base=prev
+            for k in 1..=8 {
+                let t=k.to_f64()/8.0
+                let u=1.0-t
+                let next=Point{x:base.x*u*u+2.0*t*u*a.x+end.x*t*t,y:base.y*u*u+2.0*t*u*a.y+end.y*t*t,on:true}
+                edge(mut lines,prev,next)
+                prev=next
+            }
+        }
+    }
+    edge(mut lines,prev,start)
+}
+
+priv fn outline_font(data:[u8],loca:u64,glyf:u64,id:u64,k:f64,dx:f64,dy:f64,depth:u64,mut lines:Vec<Edge>) {
+    if depth>4 {return}
+    let p=glyf+be(data,loca+2*id)*2
+    if p==glyf+be(data,loca+2*id+2)*2 {return}
+    let count=signed(data,p)
+    p+=10
+    if count<0 {
+        loop {
+            let flags=be(data,p)
+            let child=be(data,p+2)
+            p+=4
+            let x:i64=0
+            let y:i64=0
+            if (flags&1)!=0 {
+                x=signed(data,p)
+                y=signed(data,p+2)
+                p+=4
+            } else {
+                x=data[p].to_i64()
+                y=data[p+1].to_i64()
+                if x>127 {x-=256}
+                if y>127 {y-=256}
+                p+=2
+            }
+            if (flags&0xc8)!=0 || (flags&2)==0 {return}
+            outline_font(data,loca,glyf,child,k,dx+x.to_f64()*k,dy-y.to_f64()*k,depth+1,mut lines)
+            if (flags&32)==0 {break}
+        }
+        return
+    }
+    if count==0 {return}
+    let ends=p
+    p+=count.to_u64()*2
+    let len=be(data,p-2)+1
+    p+=2+be(data,p)
+    let flags=Vec.with_capacity<u8>(len)
+    while flags.len()<len {
+        let flag=data[p]
+        p+=1
+        flags.push(flag)
+        if (flag&8)!=0 {
+            for _i in 0..data[p].to_u64() {flags.push(flag)}
+            p+=1
+        }
+    }
+    let coords=Vec.with_capacity<f64>(len*2)
+    for axis in 0..2 {
+        let short:u8=if axis==0 {2} else {4}
+        let same:u8=if axis==0 {16} else {32}
+        let value:i64=0
+        for flag in flags {
+            if (flag&short)!=0 {
+                let sign:i64=if (flag&same)==0 {-1} else {1}
+                value+=sign*data[p].to_i64()
+                p+=1
+            } else if (flag&same)==0 {
+                value+=signed(data,p)
+                p+=2
+            }
+            coords.push(k*value.to_f64())
+        }
+    }
+    let points=Vec.with_capacity<Point>(len)
+    for i in 0..len {
+        points.push(Point{x:dx+coords[i],y:dy-coords[i+len],on:(flags[i]&1)!=0})
+    }
+    let start:u64=0
+    for i in 0..count.to_u64() {
+        let end=be(data,ends+i*2)+1
+        contour(mut lines,points.view_of()[start..end])
+        start=end
+    }
+}
+
+priv fn raster_glyph(data:[u8],loca:u64,glyf:u64,id:u64,k:f64,advance:f64) -> Glyph {
+    let p=glyf+2*be(data,loca+id*2)
+    if p==glyf+2*be(data,loca+id*2+2) {
+        return Glyph{left:0.0,top:0.0,w:0,h:0,advance,mask:[]}
+    }
+    let left=std.f64.floor(signed(data,p+2).to_f64()*k)-1.0
+    let top=std.f64.floor(-signed(data,p+8).to_f64()*k)-1.0
+    let w=std.f64.ceil(signed(data,p+6).to_f64()*k-left+1.0).to_u64()
+    let h=std.f64.ceil(-signed(data,p+4).to_f64()*k-top+1.0).to_u64()
+    let lines:Vec<Edge>=[]
+    outline_font(data,loca,glyf,id,k,-left,-top,0,mut lines)
+    let mask=Vec.filled<u8>(w*h,0)
+    let dst=mask.slice_mut(0,w*h)
+    let crosses:Vec<f64>=[]
+    for y in 0..h*3 {
+        let at=(y.to_f64()+0.5)/3.0
+        crosses.clear()
+        for e in lines {
+            if at>=e.y && at<e.end {crosses.push(e.x+(at-e.y)*e.slope)}
+        }
+        crosses.sort_by { a,b=> if a<b {.Less} else if a>b {.Greater} else {.Equal} }
+        for i in 0..crosses.len()/2 {
+            let a=std.f64.max(0.0,crosses[2*i])
+            let b=std.f64.min(w.to_f64(),crosses[2*i+1])
+            if a>=b {continue}
+            for x in a.to_u64()..std.f64.ceil(b).to_u64() {
+                let q=y/3*w+x
+                let cover=std.f64.min(x.to_f64()+1.0,b)-std.f64.max(x.to_f64(),a)
+                dst[q]=std.f64.min(255.0,dst[q].to_f64()+85.0*cover+0.5).to_u8()
+            }
+        }
+    }
+    Glyph{left,top,w,h,advance,mask:move mask}
+}
+
+priv fn glyph_code(index:u64) -> u64 {
+    match index {95=>233,96=>8217,97=>8595,98=>8593,99=>183,100=>8211,101=>8220,102=>8221,_=>index+32}
+}
+
+priv fn glyph_index(cp:u32) -> u64 {
+    if cp>=32 && cp<=126 {return cp.to_u64()-32}
+    match cp {233=>95,8217=>96,8595=>97,8593=>98,183=>99,8211=>100,8220=>101,8221=>102,_=>31}
+}
+
+priv fn load_font(data:[u8],em:u64) -> Option<Font> {
+    if data.len()<1024 {return .None}
+    let head=table(data,0x68656164)
+    let glyf=table(data,0x676c7966)
+    let loca=table(data,0x6c6f6361)
+    let hmtx=table(data,0x686d7478)
+    let cmap=table(data,0x636d6170)
+    if head==0 || glyf==0 || loca==0 || hmtx==0 || cmap==0 || be(data,head+50)!=0 {return .None}
+    let k=em.to_f64()/be(data,head+18).to_f64()
+    let character=cmap+std.bytes.load_u32_be(data,cmap+8).to_u64()
+    if be(data,character)!=4 {return .None}
+    let glyphs=Vec.with_capacity<Glyph>(103)
+    for i in 0..103 {
+        let id=char_id(data,character,glyph_code(i))
+        let width=k*be(data,hmtx+id*4).to_f64()
+        glyphs.push(raster_glyph(data,loca,glyf,id,k,width))
+    }
+    .Some(Font{em,glyphs:move glyphs})
+}

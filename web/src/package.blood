@@ -1,0 +1,5 @@
+Package {
+    name: "reef"
+    version: "0.1.0"
+    ffi: Ffi { symbols: ["open_surface","step_surface","close_surface", "read_surface_*"] }
+}

@@ -1,0 +1,121 @@
+namespace reef
+
+// Dela advances are sampled at 30 units per em, on two baselines 31 units
+// apart. Keep this transform in step with the shared hero layout.
+priv fn name_size(s:State) -> f64 {
+    std.f64.min(s.h*0.15,if compact(s) {s.w*0.136} else {s.w*0.090})
+}
+
+priv fn name_baseline(s:State,em:f64) -> f64 {
+    s.h*0.5-em*0.38-(if compact(s) {78.0} else {55.0})
+}
+
+priv fn mote(mut c:Canvas,x:f64,y:f64,r:f64,rgb:u32,alpha:f64) {
+    if alpha<0.018 {return}
+    let ink=color(c,rgb,clamp01(alpha))
+    c.shapes.push(Quad{kind:15,rect:rect(box(x-r,y-r,r*2.0,r*2.0)),radii:half(r)*0x0001000100010001,fill:ink})
+}
+
+// A few scales peel off the two wing tips. Their paths follow the bank
+// of the animal, then fall behind as the next wing beat begins.
+priv fn wing_wake(mut c:Canvas,s:State) {
+    if s.paused || s.reduced {return}
+    let r=std.f64.min(s.w,s.h)*0.319
+    let cx=s.w*(0.5+0.03*s.yaw)
+    for i in 0..96 {
+        let fi=i.to_f64()
+        let age=mdl_wrap(fi*0.618034+s.time*0.43)
+        let sign=if i%2==0 {-1.0} else {1.0}
+        let t=s.phase*OCEAN_TAU+4.3525179-age*0.24
+        let bank= -0.18+0.15*std.f64.sin(t*3.0)+0.15*s.yaw
+        let tilt=0.27*std.f64.cos(t*2.0)+0.5*s.tilt
+        let cy=s.h*(0.435-0.014*std.f64.sin(t*2.0)+0.055*s.tilt)
+        let p=wing_point(sign*(0.62+0.375*mdl_wrap(0.347*fi)),0.97,t,bank,tilt,r,cx,cy)
+        let x=p.x+sign*r*age*(0.22+0.14*std.f64.cos(fi))
+        let y=p.y+age*r*(0.39+0.27*std.f64.sin(fi))
+        mote(mut c,x,y,0.7+1.2*mdl_wrap(fi*0.18),if i%3==0 {AQUA} else {0xffc080},(1.0-age)*0.78)
+    }
+}
+
+// Each point has a stable coordinate in the two-line wordmark. It first
+// rides the wing, sweeps through a current and finally settles in the type.
+priv fn signature(mut c:Canvas,s:State,progress:f64) {
+    if s.reduced || s.paused || s.scroll>0.001 || s.sonar {return}
+    let em=name_size(s)
+    let top=name_baseline(s,em)
+    let gap=em/30.0
+    let cx=s.w*0.5
+    let px=s.w*(s.mx+0.5)
+    let py=s.h*(s.my+0.5)
+    let reach=em*0.86
+    let forming=progress<1.0
+    if !forming && (std.f64.abs(px-cx)>3.5*em || py<top-em*1.4 || py>top+em*1.8) {return}
+    let t=s.phase*OCEAN_TAU+4.3525179
+    let bank= -0.18+0.15*std.f64.sin(t*3.0)+0.15*s.yaw
+    let tilt=0.27*std.f64.cos(t*2.0)+0.5*s.tilt
+    let radius=std.f64.min(s.w,s.h)*0.319
+    let cy=s.h*(0.435-0.014*std.f64.sin(t*2.0)+0.055*s.tilt)
+    for m in 0..c.glyphs.len() {
+        let i=c.glyphs[m]
+        let ex=((i%192).to_f64()-95.5)/30.0
+        let ey=((i/192).to_f64()-27.5)/30.0
+        let dx=cx+em*ex
+        let dy=top+em*ey
+        let fx=dx-px
+        let fy=dy-py
+        let fi=i.to_f64()
+        let seed=mdl_wrap(fi*0.61803398875)
+        let k=mdl_wrap(fi*0.1414213562)
+        if !forming {
+            if i%3!=0 || fx*fx+fy*fy>reach*reach {continue}
+            let push=1.0-smooth(std.f64.sqrt(fx*fx+fy*fy)/reach)
+            let a=OCEAN_TAU*k+s.time*1.65
+            let u=std.f64.cos(a)
+            let v=std.f64.sin(a)
+            let spread=reach*push*(0.60+seed*0.85)
+            mote(mut c,dx+spread*u,dy+spread*v-gap*push*3.0,gap*(0.20+0.29*seed),if k<0.38 {CORAL} else {AQUA},push*1.5)
+            continue
+        }
+        let u=mdl_clamp(ex*0.262+(seed-0.5)*0.95,-0.997,0.997)
+        let v=mdl_wrap(0.381966*fi+ex*0.32)
+        let start=wing_point(u,v,t,bank,tilt,radius,cx+0.03*s.w*s.yaw,cy)
+        let delay=0.12*k+0.06*std.f64.abs(u)
+        let travel=smooth((progress-0.06-delay)/0.56)
+        let swirl=std.f64.sin(travel*3.14159265)
+        let ribbon=if seed<0.5 {-1.0} else {1.0}
+        let ripple=(seed-0.5)*OCEAN_TAU+1.5*u+travel*3.5
+        let angle=ripple*0.56+2.0*travel
+        let x=start.x+(dx-start.x)*travel+swirl*radius*(0.37*std.f64.cos(angle)+u*0.28)
+        let y=start.y+(dy-start.y)*travel+swirl*radius*(ribbon*0.29+0.17*std.f64.sin(ripple)-0.18*std.f64.cos(2.0*u))
+        let strength=smooth((progress-k*0.068)/0.11)*(1.0-smooth((progress-0.82-0.05*seed)/0.13))
+        let ink=if seed>0.78 {0xffac81} else if k>0.65 {0x70f5ec} else {0xf1fff2}
+        let scale=0.27+0.32*travel+0.37*swirl*seed
+        mote(mut c,x,y,std.f64.max(0.82,scale*gap),ink,strength*(0.54+seed*0.43))
+    }
+}
+
+test "the name is sampled from both lines of the actual display font" {
+    assert MARKS.len()==192*66
+    let count:u64=0
+    for i in 0..MARKS.len() {if MARKS.byte(i)==49 {count+=1}}
+    assert count>3000 && count<4500
+}
+
+// The same lettering supplies the initial positions of the Sonar school.
+priv fn signal_seed(c:Canvas,s:State,i:u64) -> Box {
+    let index=c.glyphs[(i*1597)%c.glyphs.len()]
+    let em=name_size(s)
+    let x=s.w*0.5+em*((index%192).to_f64()-95.5)/30.0
+    let y=name_baseline(s,em)+em*((index/192).to_f64()-27.5)/30.0
+    box(x,y,0.0,0.0)
+}
+
+test "name and Sonar share the Dela coordinates" {
+    let c=canvas()
+    assert c.glyphs.len()>3000
+    let s=State{w:390.0,h:844.0}
+    for i in 0..1664 {
+        let p=signal_seed(c,s,i)
+        assert p.x>=0.0 && p.x<390.0 && p.y>=0.0 && p.y<844.0
+    }
+}

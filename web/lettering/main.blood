@@ -1,0 +1,37 @@
+namespace reef
+
+// Sample the same Dela font packaged for the native renderer. Emit a small
+// mask so the browser never needs the full TrueType parser or font file.
+priv fn row(mut cells:[u8],font:Font,label:str,baseline:u64) {
+    let width=0.0
+    for cp in label.chars() {width+=font.glyphs[glyph_index(cp)].advance}
+    let cursor=96.0-width*0.5
+    for cp in label.chars() {
+        let glyph=font.glyphs[glyph_index(cp)]
+        for y in 0..glyph.h {
+            for x in 0..glyph.w {
+                let value=glyph.mask[y*glyph.w+x]
+                if value<112 {continue}
+                let dx=(cursor+glyph.left+x.to_f64()+0.5).to_u64()
+                let dy=(baseline.to_f64()+glyph.top+y.to_f64()).to_u64()
+                if dx<192 && dy<66 {cells[dy*192+dx]=49}
+            }
+        }
+        cursor+=glyph.advance
+    }
+}
+
+priv fn make() -> u8 needs {std.sys.Fs} fails {std.sys.IoError} {
+    let bytes=std.sys.Fs.read("../../native/assets/display.ttf")?
+    let .Some(font)=load_font(bytes.view_of(),30) else {return 1}
+    let cells=Vec.filled<u8>(192*66,48)
+    row(mut cells.slice_mut(0,cells.len()),font,"Raufi",28)
+    row(mut cells.slice_mut(0,cells.len()),font,"Musaddiq",59)
+    let grid=std.text.from_utf8(cells) ?? ""
+    std.sys.write_text("../.build/marks.blood","namespace reef\n\npriv const MARKS:str=\"$grid\"\n")?
+    0
+}
+
+pub fn main() -> u8 needs {std.sys.Fs} {
+    make() catch {std.sys.IoError{..}=>2}
+}

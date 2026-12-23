@@ -1,0 +1,246 @@
+namespace reef
+
+// pkg/ui/web ABI 2. Match the host's little-endian layout, including unused fields.
+@repr(C, nopad) @derive(Copy)
+priv struct Rect {
+    x:f32 = 0.0f32
+    y:f32 = 0.0f32
+    w:f32 = 0.0f32
+    h:f32 = 0.0f32
+}
+
+@repr(C, nopad) @derive(Copy)
+priv struct Quad {
+    rect:Rect = Rect{}
+    clip:Rect = Rect{}
+    kind:u32 = 0
+    flags:u32 = 0
+    radii:u64 = 0
+    extra:u64 = 0
+    fill:u64 = 0
+    end:u64 = 0
+    shadow:u64 = 0
+}
+
+@repr(C, nopad) @derive(Copy)
+priv struct Run {
+    rect:Rect
+    clip:Rect
+    start:u32
+    count:u32
+    size:u16
+    face:u8
+    align:u8
+    rgba:u32
+    shift:u64 = 0
+    padding:u64 = 0
+}
+
+@repr(C, nopad) @derive(Copy)
+priv struct Control {
+    id:u64
+    parent:u64 = 0
+    area:Rect
+    start:u32
+    count:u32
+    value:u64 = 0
+    position:u64 = 0
+    role:u8 = 7
+    flags:u8 = 0
+    reserved:u16 = 0
+    pad:u32 = 0
+}
+
+priv struct Canvas {
+    tx:Transform
+    stack:Vec<Transform>
+    shapes:Vec<Quad>
+    runs:Vec<Run>
+    words:std.bytes.Bytes
+    controls:Vec<Control>
+    names:std.bytes.Bytes
+    glyphs:Vec<u64>
+    colors:Vec<f64>
+    opening:bool = true
+    modal:bool = false
+    sonar:bool = false
+}
+
+priv fn canvas() -> Canvas {
+    let glyphs=Vec.with_capacity<u64>(4096)
+    for i in 0..MARKS.len() {if MARKS.byte(i)==49 {glyphs.push(i)}}
+    let colors=Vec.with_capacity<f64>(256)
+    for i in 0..256 {
+        let f=i.to_f64()/255.0
+        colors.push(if f<=0.04045 {f/12.92} else {std.f64.pow((f+0.055)/1.055,2.4)})
+    }
+    Canvas{tx:Transform{clip:Box{}},stack:Vec.with_capacity<Transform>(16),
+           shapes:Vec.with_capacity<Quad>(8192),runs:Vec.with_capacity<Run>(64),
+           words:std.bytes.Bytes.with_capacity(2048),controls:Vec.with_capacity<Control>(40),
+           names:std.bytes.Bytes.with_capacity(1024),colors:move colors,glyphs:move glyphs}
+}
+
+priv fn reset(mut c:Canvas,s:State) {
+    c.tx=Transform{clip:box(0.0,0.0,s.w,s.h)}
+    c.shapes.clear()
+    c.runs.clear()
+    c.words.clear()
+    c.controls.clear()
+    c.names.clear()
+    c.opening=s.opening
+    c.modal=s.modal>0
+    c.sonar=s.sonar
+}
+
+priv fn rect(b:Box) -> Rect {
+    Rect{x:b.x.to_f32(),y:b.y.to_f32(),w:b.w.to_f32(),h:b.h.to_f32()}
+}
+
+priv fn pair(x:f64,y:f64) -> u64 {
+    x.to_f32().to_bits().to_u64() | (y.to_f32().to_bits().to_u64()<<32)
+}
+
+priv fn half(x:f64) -> u64 {
+    // Positive finite channel or radius. Avoid toolchain-specific f16 intrinsics.
+    let bits=x.to_f32().to_bits()
+    if bits<0x38800000 {return 0}
+    ((bits-0x38000000+4096)>>13).to_u64()
+}
+
+priv fn color(c:Canvas,rgb:u32,a:f64) -> u64 {
+    let r=c.colors[(rgb>>16).to_u64()&255]
+    let g=c.colors[(rgb>>8).to_u64()&255]
+    let b=c.colors[rgb.to_u64()&255]
+    half(r*a)|(half(g*a)<<16)|(half(b*a)<<32)|(half(a)<<48)
+}
+
+priv fn fill(mut c:Canvas,b:Box,radius:f64,rgb:u32,alpha:f64) {
+    if c.sonar && b.w==c.tx.clip.w && b.h==c.tx.clip.h {return}
+    let r=bounds(c.tx,b)
+    let clip=c.tx.clip
+    let visible=intersect(clip,r)
+    if visible.w<=0.0 || visible.h<=0.0 || alpha<0.001 {return}
+    let round=half(std.f64.min(std.f64.min(r.w,r.h)*0.5,radius*std.f64.abs(c.tx.xx)))
+    let ink=color(c,rgb,clamp01(alpha))
+    c.shapes.push(Quad{rect:rect(r),clip:rect(clip),radii:round*0x0001000100010001,fill:ink})
+}
+
+priv fn dot(mut c:Canvas,x:f64,y:f64,r:f64,rgb:u32,alpha:f64) {
+    fill(mut c,box(x-r,y-r,r*2.0,r*2.0),r,rgb,alpha)
+}
+
+priv fn line(mut c:Canvas,x:f64,y:f64,xx:f64,yy:f64,weight:f64,rgb:u32,alpha:f64) {
+    let t=c.tx
+    let ax=x*t.xx+y*t.xy+t.x
+    let ay=x*t.yx+y*t.yy+t.y
+    let bx=xx*t.xx+yy*t.xy+t.x
+    let by=xx*t.yx+yy*t.yy+t.y
+    let r=std.f64.max(0.45,weight*std.f64.sqrt(t.xx*t.xx+t.yx*t.yx)*0.5)
+    if alpha<=0.0 {return}
+    let ink=color(c,rgb,clamp01(alpha))
+    // Short axis-aligned capsules also work in Canvas 2D. Keep diagonals
+    // narrow on that path; WebGPU draws a continuous distance field.
+    let n=std.f64.min(48.0,1.0+std.f64.min(std.f64.abs(bx-ax),std.f64.abs(by-ay))/r).to_u64()
+    let dx=(bx-ax)/n.to_f64()
+    let dy=(by-ay)/n.to_f64()
+    let rad=half(r)*0x0001000100010001
+    for i in 0..n {
+        let a=ax+i.to_f64()*dx
+        let b=ay+i.to_f64()*dy
+        let q=box(a+std.f64.min(0.0,dx)-r,b+std.f64.min(0.0,dy)-r,std.f64.abs(dx)+2.0*r,std.f64.abs(dy)+2.0*r)
+        c.shapes.push(Quad{rect:rect(q),clip:rect(t.clip),kind:8,radii:rad,fill:ink,extra:pair(a,b),end:pair(a+dx,b+dy)})
+    }
+}
+
+priv fn control(mut c:Canvas,id:u64,name:str,b:Box,disabled:bool) {
+    if b.w<=0.0 || b.h<=0.0 {return}
+    let v=intersect(b,c.tx.clip)
+    if v.w<=0.0 || v.h<=0.0 {return}
+    for item in c.controls {if item.id==id {return}}
+    let offset=c.names.len()
+    c.names.push_str(name)
+    c.controls.push(Control{id,area:rect(b),start:offset.to_u32(),count:name.len().to_u32(),flags:if disabled {8} else {0}})
+}
+
+priv fn image_w(c:Canvas,id:u64) -> f64 {
+    match id {13=>1440.0,14=>440.0,15=>1280.0,16=>1440.0,17=>1152.0,18=>1440.0,35=>1080.0,36=>1440.0,_=>480.0}
+}
+
+priv fn image_h(c:Canvas,id:u64) -> f64 {
+    match id {13=>1050.0,14=>232.0,15=>800.0,16=>925.0,17=>720.0,18=>925.0,35=>1920.0,36=>1050.0,_=>480.0}
+}
+
+priv fn picture(mut c:Canvas,id:u64,b:Box,opacity:f64) {
+    if opacity<=0.01 {return}
+    let label=match id {
+        19=>"Raufi Musaddiq"
+        34=>"Back to the reef"
+        35=>"Share this portfolio"
+        36=>"Richmod review screen"
+        _=>gal_name(id-13)
+    }
+    control(mut c,256+id,label,bounds(c.tx,b),c.modal || c.sonar)
+}
+
+priv fn crop_image(mut c:Canvas,id:u64,b:Box,opacity:f64) {
+    // Project thumbnails use the existing project selection control.
+}
+
+priv fn measure(c:Canvas,s:str,size:f64,face:u64) -> f64 {
+    let w:f64=0.0
+    for ch in s.chars() {
+        let adv:f64=match ch {
+            32=>0.30
+            105|108|106|73|46|44|58|39|33|8217=>0.29
+            114|116|102|40|41=>0.41
+            109|119|77|87|64=>0.88
+            _=>if ch>=65 && ch<=90 {0.70} else {0.57}
+        }
+        w+=adv
+    }
+    size*w*(if face==DISPLAY {1.16} else if face==BOLD {1.055} else {1.0})
+}
+
+priv fn text(mut c:Canvas,s:str,x:f64,y:f64,size:f64,face:u64,rgb:u32,alpha:f64,align:u64) {
+    if alpha<=0.0 || size<=0.0 || s.is_empty() {return}
+    let width=measure(c,s,size,face)
+    let b=bounds(c.tx,box(x-width*0.5*align.to_f64(),y-size*0.90,width,size*1.13))
+    let v=intersect(b,c.tx.clip)
+    if v.w<=0.0 || v.h<=0.0 {return}
+    if face==DISPLAY && (s=="Raufi" || s=="Musaddiq") {
+        if s=="Raufi" {
+            let em=b.h/1.13
+            control(mut c,512,"Explore projects in Sonar",box(b.x+b.w*0.5-3.10*em,b.y-0.15*em,6.20*em,2.06*em),false)
+        }
+        return
+    }
+    let offset=c.words.len()
+    c.words.push_str(s)
+    let rgba=(rgb>>16)|((rgb&255)<<16)|(rgb&0xff00)|((clamp01(alpha)*255.0).to_u32()<<24)
+    c.runs.push(Run{rect:rect(b),clip:rect(c.tx.clip),start:offset.to_u32(),count:s.len().to_u32(),
+        size:std.f64.min(65535.0,16.0*size*std.f64.abs(c.tx.xx)).to_u16(),face:if face==BODY {0} else {3},align:align.to_u8(),rgba})
+}
+
+// One instanced ellipse per wave; Canvas sees a regular stroked roundRect.
+priv fn pulse_ring(mut c:Canvas,cx:f64,cy:f64,r:f64,squash:f64,weight:f64,rgb:u32,a:f64) {
+    if r<1.0 || a<=0.0 {return}
+    let area=box(cx-r,cy-squash*r,2.0*r,2.0*r*squash)
+    let ink=color(c,rgb,a)
+    if r>22.0 {
+        // Stroke once in the upstream Canvas renderer. On the GPU, shade
+        // only a thin band around the pulse, even if it fills the viewport.
+        c.shapes.push(Quad{kind:7,rect:rect(area),radii:half(r)*0x0001000100010001,extra:half(weight),end:ink})
+        let segments=std.f64.min(144.0,std.f64.max(40.0,std.f64.sqrt(r)*5.5)).to_u64()
+        let ellipse=rect(box(cx,cy,r,r*squash))
+        for i in 0..segments {
+            c.shapes.push(Quad{kind:17,clip:ellipse,extra:pair(i.to_f64(),OCEAN_TAU/segments.to_f64()),fill:ink,radii:half(weight)})
+        }
+        return
+    }
+    c.shapes.push(Quad{kind:14,rect:rect(area),radii:half(r)*0x0001000100010001,extra:half(weight),end:ink})
+}
+
+priv fn luminous(mut c:Canvas,x:f64,y:f64,r:f64,rgb:u32,a:f64) {
+    let ink=color(c,rgb,a)
+    c.shapes.push(Quad{kind:15,rect:rect(box(x-r,y-r,2.0*r,2.0*r)),radii:half(r)*0x0001000100010001,fill:ink})
+}

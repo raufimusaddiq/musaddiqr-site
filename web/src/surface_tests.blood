@@ -1,0 +1,103 @@
+namespace reef
+
+test "ui.web ABI 2 plane sizes and linear color" {
+    assert std.mem.size_of<Quad>()==80
+    assert std.mem.size_of<Run>()==64
+    assert std.mem.size_of<Control>()==64
+    assert half(1.0)==0x3c00
+    assert half(0.0)==0
+    let c=canvas()
+    assert color(c,0xff0000,1.0)==0x3c00000000003c00
+}
+
+test "the unmodified host can read a frame and close it" {
+    let handle=open_surface(1280.0f32,800.0f32,false)
+    assert handle!=0
+    let h:[u32;32]=[0u32;32]
+    assert step_surface(handle,1,2,0,20480,12800,mut h)==1
+    assert h[0]==2
+    assert h[1]==4
+    assert h[2]>1000
+    assert h[5]==1
+    assert h[11]==1
+    let controls:[Control;1]=[Control{id:0,area:Rect{},start:0,count:0};1]
+    assert read_surface_controls(handle,mut controls)==1
+    assert controls[0].id==1
+    assert controls[0].area.w==1280.0f32
+    let q:[Quad;1]=[Quad{kind:123};1]
+    assert read_surface_quads(handle,mut q)==h[2]
+    assert q[0].kind==123
+    assert close_surface(handle)
+    assert !close_surface(handle)
+    assert step_surface(handle,1,0,0,0,0,mut h)==0
+}
+
+test "pointer release, pause, keyboard sonar, select project, reduced motion" {
+    let handle=open_surface(390.0f32,844.0f32,false)
+    let h:[u32;32]=[0u32;32]
+    assert step_surface(handle,10,0,0,0,0,mut h)==1
+    assert step_surface(handle,11,4,0,1000,2000,mut h)==1
+    assert step_surface(handle,12,5,0,1000,2000,mut h)==1
+    assert step_surface(handle,13,7,0,112,0,mut h)==1
+    assert h[1]==0
+    assert step_surface(handle,14,7,0,115,0,mut h)==1
+    assert h[11]==7
+    assert h[2]>=1664
+    assert step_surface(handle,15,7,0,49,0,mut h)==1
+    assert h[1]==4
+    assert step_surface(handle,16,7,0,114,0,mut h)==1
+    assert h[1]==0
+    let app=std.hot.box_take<Browser>(handle)
+    assert app.s.scroll==2.0
+    assert !app.s.sonar
+    assert !app.s.opening
+}
+
+test "the viewport changes without losing the current section" {
+    let app=Browser{s:State{w:390.0,h:844.0,target:16.0,scroll:16.0,opening:false,leave:1.0},c:canvas(),hits:[]}
+    route(mut app,2,0,20480,12800)
+    assert app.s.scroll==13.0
+    assert app.s.target==13.0
+    route(mut app,6,0,0,12800)
+    assert app.s.target==12.0
+    route(mut app,17,1,8,0)
+    assert app.s.modal==3
+    route(mut app,6,0,0,12800)
+    assert app.s.target==12.0
+}
+
+test "a drag scrolls without also activating a project" {
+    let app=Browser{s:State{w:390.0,h:844.0,opening:false,leave:1.0},c:canvas(),hits:[]}
+    app.hits.push(Hit{action:11,area:box(0.0,0.0,390.0,844.0)})
+    route(mut app,4,0,1200,10000)
+    route(mut app,3,0,1200,4000)
+    route(mut app,5,0,1200,4000)
+    assert app.s.target>0.4
+    assert app.s.modal==0
+    assert !app.down
+}
+
+test "stale handles and short headers are rejected" {
+    let h:[u32;31]=[0u32;31]
+    let handle=open_surface(390.0f32,844.0f32,true)
+    assert step_surface(handle,10,0,0,0,0,mut h)==0
+    assert close_surface(handle)
+    let buf:[u8;2]=[0u8;2]
+    assert read_surface_text(handle,mut buf)==0
+    assert read_surface_names(handle,mut buf)==0
+}
+
+test "the name opens Sonar and the logo replays the opening" {
+    let app=Browser{s:State{opening:false,leave:1.0},c:canvas(),hits:[]}
+    render(mut app)
+    assert at_point(app,640.0,340.0)==512
+    route(mut app,4,0,10240,5440)
+    route(mut app,5,0,10240,5440)
+    assert app.s.sonar
+    trigger(mut app,42)
+    trigger(mut app,2)
+    assert app.s.opening && app.s.leave==0.0
+    trigger(mut app,1)
+    trigger(mut app,51)
+    assert app.reveal==1.0 && app.s.leave==1.0
+}

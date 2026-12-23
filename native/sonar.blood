@@ -1,20 +1,5 @@
 namespace reef
 
-priv fn pulse_ring(mut c:Canvas,cx:f64,cy:f64,r:f64,squash:f64,weight:f64,color:u32,a:f64) {
-    if r<1.0 || a<=0.0 {return}
-    let steps=std.f64.max(72.0,r*0.62).to_u64()
-    let x=cx+r
-    let y=cy
-    for j in 1..=steps {
-        let ang=OCEAN_TAU*j.to_f64()/steps.to_f64()
-        let xx=cx+r*std.f64.cos(ang)
-        let yy=cy+squash*r*std.f64.sin(ang)
-        line(mut c,x,y,xx,yy,weight,color,a)
-        x=xx
-        y=yy
-    }
-}
-
 priv fn sonar_open(mut s:State) {
     if s.modal!=0 {return}
     if s.opening {s.opening=false;s.leave=1.0}
@@ -41,12 +26,6 @@ priv fn sonar_button(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
     dot(mut c,x+21.0,cy,1.8,col,1.0)
     text(mut c,"Sonar",x+37.0,cy+5.0,if small {14.0} else {16.0},BOLD,INK,1.0,0)
     hits.push(Hit{area:b,action:42})
-}
-
-priv fn luminous(mut c:Canvas,x:f64,y:f64,size:f64,rgb:u32,a:f64) {
-    dot(mut c,x,y,size*3.4,rgb,0.066*a)
-    dot(mut c,x,y,size*1.8,rgb,0.14*a)
-    dot(mut c,x,y,size,rgb,a)
 }
 
 priv fn constellation(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
@@ -93,8 +72,9 @@ priv fn constellation(mut c:Canvas,s:State,mut hits:Vec<Hit>) {
         let y=cy-(ct*yy+st*xx+0.3*depth*s.tilt)*zoom
         let dist=std.f64.sqrt((x-x0)*(x-x0)+(y-y0)*(y-y0))
         let t=if s.reduced {1.0} else {smooth((r-dist)/std.f64.max(1.0,reach*0.145))}
-        let px=t*x+(1.0-t)*w*ocean_frac(7.872*k+0.07*std.f64.sin(a+k))
-        let py=t*y+(1.0-t)*h*ocean_frac(2.1746*k)
+        let origin=signal_seed(c,s,i)
+        let px=t*x+(1.0-t)*origin.x
+        let py=t*y+(1.0-t)*origin.y
         let dx=px-cursor_x
         let dy=py-cursor_y
         let repel=0.92*std.f64.exp(-(dx*dx+dy*dy)/(0.018*radius*radius))

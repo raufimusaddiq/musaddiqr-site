@@ -1,22 +1,5 @@
 namespace reef
 
-@derive(Copy)
-priv struct Box {
-    x: f64 = 0.0
-    y: f64 = 0.0
-    w: f64 = 0.0
-    h: f64 = 0.0
-}
-
-@derive(Copy)
-priv struct Hit {
-    area: Box = Box {}
-    action: u64 = 0
-}
-priv const DISPLAY: u64 = 0
-priv const BODY: u64 = 1
-priv const BOLD: u64 = 2
-
 priv struct Level {
     w:u64
     h:u64
@@ -58,17 +41,6 @@ priv fn bitmap(first:u64,second:u64,move px:Vec<u32>,id:u64) -> Bitmap {
     }
     Bitmap{w:first,h:second,levels:move levels}
 }
-priv struct Transform {
-    xx: f64 = 1.0
-    xy: f64 = 0.0
-    yx: f64 = 0.0
-    yy: f64 = 1.0
-    x: f64 = 0.0
-    y: f64 = 0.0
-    clip: Box
-    radius: f64 = 0.0
-}
-
 priv struct Canvas {
     w: u64
     h: u64
@@ -107,55 +79,6 @@ priv fn paint_ray(mut c:Canvas,s:State,dep:f64) {
     let data=c.buf.slice_mut(0,w*h)
     ray_mesh(mut data,w,h,s.phase,s.yaw,s.tilt,dep)
 }
-
-priv fn save(mut c:Canvas) {c.stack.push(c.tx.clone())}
-priv fn restore(mut c:Canvas) {c.tx=c.stack.pop() ?? c.tx.clone()}
-
-priv fn translate(mut c:Canvas,x:f64,y:f64) {
-    c.tx.x+=x*c.tx.xx+y*c.tx.xy
-    c.tx.y+=x*c.tx.yx+y*c.tx.yy
-}
-
-priv fn scale(mut c:Canvas,x:f64,y:f64) {
-    c.tx.xx*=x
-    c.tx.yx*=x
-    c.tx.xy*=y
-    c.tx.yy*=y
-}
-
-priv fn rotate(mut c:Canvas,a:f64) {
-    let co=std.f64.cos(a)
-    let si=std.f64.sin(a)
-    let t=c.tx.clone()
-    c.tx.xx=t.xx*co+t.xy*si
-    c.tx.xy=t.xy*co-t.xx*si
-    c.tx.yx=t.yx*co+t.yy*si
-    c.tx.yy=t.yy*co-t.yx*si
-}
-
-priv fn bounds(t:Transform,b:Box) -> Box {
-    let x=t.x+b.x*t.xx+b.y*t.xy
-    let y=t.y+b.x*t.yx+b.y*t.yy
-    let w=b.w*t.xx
-    let h=b.h*t.yy
-    let a=b.h*t.xy
-    let k=b.w*t.yx
-    box(x+std.f64.min(w,0.0)+std.f64.min(a,0.0),y+std.f64.min(h,0.0)+std.f64.min(k,0.0),std.f64.abs(w)+std.f64.abs(a),std.f64.abs(h)+std.f64.abs(k))
-}
-
-priv fn intersect(a:Box,b:Box) -> Box {
-    let x=std.f64.max(a.x,b.x)
-    let y=std.f64.max(a.y,b.y)
-    box(x,y,std.f64.min(a.x+a.w,b.x+b.w)-x,std.f64.min(a.y+a.h,b.y+b.h)-y)
-}
-
-priv fn begin_clip(mut c:Canvas,b:Box,radius:f64) {
-    save(mut c)
-    c.tx.clip=intersect(c.tx.clip,bounds(c.tx,b))
-    c.tx.radius=radius
-}
-
-priv fn end_clip(mut c:Canvas) {restore(mut c)}
 
 @inline(always) @overflow(wrap)
 priv fn fade(dst:u32,src:u32,a:u32) -> u32 {
@@ -375,4 +298,35 @@ priv fn crop_image(mut c:Canvas,id:u64,b:Box,opacity:f64) {
     let w=image_w(c,id)*k
     let h=image_h(c,id)*k
     picture(mut c,id,box(b.x+(b.w-w)*0.5,b.y+(b.h-h)*0.5,w,h),opacity)
+}
+
+priv const SHARE_HELP:str="The QR code opens the portfolio. Copy the link to share it directly."
+priv const SHARE_BUTTON:str="Copy link"
+
+priv fn pulse_ring(mut c:Canvas,cx:f64,cy:f64,r:f64,squash:f64,weight:f64,color:u32,a:f64) {
+    if r<1.0 || a<=0.0 {return}
+    let steps=std.f64.max(72.0,r*0.62).to_u64()
+    let x=cx+r
+    let y=cy
+    for j in 1..=steps {
+        let ang=OCEAN_TAU*j.to_f64()/steps.to_f64()
+        let xx=cx+r*std.f64.cos(ang)
+        let yy=cy+squash*r*std.f64.sin(ang)
+        line(mut c,x,y,xx,yy,weight,color,a)
+        x=xx
+        y=yy
+    }
+}
+
+priv fn luminous(mut c:Canvas,x:f64,y:f64,size:f64,rgb:u32,a:f64) {
+    dot(mut c,x,y,size*3.4,rgb,0.066*a)
+    dot(mut c,x,y,size*1.8,rgb,0.14*a)
+    dot(mut c,x,y,size,rgb,a)
+}
+
+priv fn signal_seed(c:Canvas,s:State,i:u64) -> Box {
+    let k=i.to_f64()
+    let x=s.w*ocean_frac(7.872*k+0.07*std.f64.sin(OCEAN_TAU*s.phase+k))
+    let y=s.h*ocean_frac(2.1746*k)
+    box(x,y,0.0,0.0)
 }

@@ -1,60 +1,5 @@
 namespace reef
 
-@derive(Copy)
-priv struct Tip {
-    x: f64
-    y: f64
-    depth: f64
-    r: f64
-    g: f64
-    b: f64
-}
-
-priv fn clamp_light(v: f64) -> f64 {
-    std.f64.max(0.0, std.f64.min(1.0, v))
-}
-
-priv fn tone(v: f64) -> u32 {
-    (clamp_light(v) * 255.0).to_u32()
-}
-
-priv fn wing_point(u: f64, v: f64, t: f64, turn: f64, pitch: f64, radius: f64, cx: f64, cy: f64) -> Tip {
-    let a = std.f64.abs(u)
-    let beat = t * 6.0 + 6.0 * a - 2.0 * v
-    let chord = std.f64.pow(1.0 - a, 1.22)
-    let horn = (a - 0.13) * 19.0
-    let head = 0.57 - 0.43 * a + 0.19 * std.f64.exp(-horn * horn)
-    let wave = 0.25 * a * std.f64.sin(beat) + 0.06 * std.f64.sin(13.0 * a + t * 4.0) * v
-    let x = u * 1.15
-    let y = head - v * (1.08 * chord + 0.035) + wave
-    let z = 0.48 * a * std.f64.sin(beat - 1.2) + 0.23 * chord * std.f64.sin(v * 3.14159)
-    let up = y * std.f64.cos(pitch) - z * std.f64.sin(pitch)
-    let depth = y * std.f64.sin(pitch) + z * std.f64.cos(pitch)
-    let mag = radius / (1.0 - depth * 0.36)
-    let px = cx + mag * (x * std.f64.cos(turn) - up * std.f64.sin(turn))
-    let py = cy - mag * (x * std.f64.sin(turn) + up * std.f64.cos(turn))
-    let hue = 0.47 + 0.31 * std.f64.sin(11.0 * a - 5.0 * v + t * 2.0) + 0.22 * std.f64.cos(v * 12.0 + t)
-    let rib = clamp_light(std.f64.sin(a * 34.0 - v * 9.0 + 2.0 * std.f64.sin(4.0 * a + v * 6.0) + t * 2.0))
-    let gleam = std.f64.pow(std.f64.abs(2.0 * v - 1.0), 8.0) * 0.8 + 0.19 * std.f64.pow(rib, 10.0)
-    let pale = clamp_light(0.94 * std.f64.exp(-a * 7.0) + 0.17 * std.f64.cos(v * 5.0 - t + a * 6.0))
-    let shine = 0.94 + 0.17 * depth
-    let warm = clamp_light((a - 0.6) * 2.7) * 0.7
-    let r = 0.99 * shine + gleam
-    let g = ((0.26 + hue * (0.68 - 0.15 * a)) * (1.0 - pale) + 0.97 * pale) * (1.0 - warm) + 0.25 * warm + gleam
-    let b = ((0.23 + hue * (0.55 - 0.33 * a)) * (1.0 - pale) + 0.86 * pale) * (1.0 - warm) + 0.16 * warm + gleam
-    let sx = a - 0.46
-    let sy = (v - 0.42) * 0.52
-    let spot = std.f64.sqrt(sx * sx + sy * sy)
-    let cover = clamp_light((0.165 - spot) * 19.6)
-    let iris = 0.5 + 0.5 * std.f64.cos(spot * 120.0 - t * 4.0)
-    Tip {
-        x: px, y: py, depth,
-        r: r * (1.0 - cover) + cover * (0.09 + 0.07 * iris),
-        g: g * (1.0 - cover) + cover * (0.028 + 0.952 * iris),
-        b: b * (1.0 - cover) + cover * (0.18 + 0.81 * iris),
-    }
-}
-
 priv fn ray_triangle(mut out: [u32], w: u64, h: u64, a: Tip, b: Tip, c: Tip, alpha: f64) {
     let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
     if std.f64.abs(area) < 0.000001 { return }
@@ -87,19 +32,6 @@ priv fn ray_triangle(mut out: [u32], w: u64, h: u64, a: Tip, b: Tip, c: Tip, alp
             }
         }
     }
-}
-
-priv fn tail_tip(i: f64, v: f64, off: f64, t: f64, turn: f64, pitch: f64, radius: f64, cx: f64, cy: f64) -> Tip {
-    let x = 0.044*i*(1.0-v)+0.29*v*std.f64.sin(v*5.0+t*4.0+i*0.34) + off*(0.017-0.014*v)
-    let y = -0.22-1.65*v+0.012*i
-    let z = 0.14*std.f64.cos(v*7.0+t*4.0)
-    let up = y * std.f64.cos(pitch) - z * std.f64.sin(pitch)
-    let depth = y * std.f64.sin(pitch) + z * std.f64.cos(pitch)
-    let mag = radius / (1.0 - depth * 0.36)
-    let px = cx + mag * (x * std.f64.cos(turn) - up * std.f64.sin(turn))
-    let py = cy - mag * (x * std.f64.sin(turn) + up * std.f64.cos(turn))
-    let glow = 0.5 + 0.5 * std.f64.cos(t*5.0-v*16.0+i*0.65)
-    Tip { x:px, y:py, depth, r:1.0, g:0.91-0.40*v+glow*0.11, b:0.74-0.38*v+glow*0.18 }
 }
 
 priv fn tail_mesh(mut out:[u32], w:u64, h:u64, t:f64, bank:f64, pitch:f64, r:f64, cx:f64, cy:f64, opacity:f64) {

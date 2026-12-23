@@ -1,0 +1,114 @@
+namespace reef
+
+priv const OCEAN_TAU:f64=6.283185307179586
+priv fn ocean_frac(x:f64) -> f64 {x-std.f64.floor(x)}
+
+// A cell maps to one six-vertex instance in the stock quad pass. Empty
+// rectangles are skipped by the upstream Canvas painter.
+priv fn grid(mut c:Canvas,kind:u32,cols:u64,rows:u64,layers:u64) {
+    let dim=cols|(rows<<32)
+    for i in 0..layers*cols*rows {
+        c.shapes.push(Quad{kind,extra:i,end:dim})
+    }
+}
+
+// Only the Canvas renderer sees these gradients. The GPU draws the mesh.
+priv fn canvas_ray(mut c:Canvas,s:State) {
+    let t=s.phase*OCEAN_TAU+4.3525179
+    let bank= -0.18+0.15*std.f64.sin(3.0*t)+0.15*s.yaw
+    let pitch=0.27*std.f64.cos(t*2.0)+s.tilt*0.5
+    let z=smooth(s.leave)
+    let r=std.f64.min(s.w,s.h)*0.319*(1.0+0.25*z)
+    let cx=s.w*(0.5+0.03*s.yaw)
+    let cy=s.h*(0.435-0.014*std.f64.sin(t*2.0)+0.055*s.tilt-0.09*z)
+    let a=1.0-smooth((s.leave-0.20)/0.44)
+    for j in 0..3 {
+        let k=j.to_f64()-1.0
+        for i in 0..84 {
+            let v=i.to_f64()/84.0
+            let p=tail_tip(k,v,0.0,t,bank,pitch,r,cx,cy)
+            let ink=color(c,0xffcc93,(1.0-v)*a*0.77)
+            c.shapes.push(Quad{kind:7,rect:rect(box(p.x,p.y,r*0.011,r*0.028)),fill:ink})
+        }
+    }
+    let n:u64=172
+    for i in 0..n {
+        let u=2.0*i.to_f64()/n.to_f64()-1.0
+        let top=wing_point(u,0.0,t,bank,pitch,r,cx,cy)
+        let mid=wing_point(u,0.52,t,bank,pitch,r,cx,cy)
+        let bot=wing_point(u,1.0,t,bank,pitch,r,cx,cy)
+        let width=r*3.9/n.to_f64()
+        let ink=color(c,if std.f64.abs(u)<0.21 {0xffefcd} else {0xffb475},a)
+        let warm=color(c,if std.f64.abs(u)<0.08 {0xfff3df} else {0xff593d},a)
+        c.shapes.push(Quad{kind:5,rect:rect(box(mid.x-width*0.5,top.y,width,bot.y-top.y)),fill:ink,end:warm,shadow:half(1.0)})
+    }
+    for j in 0..2 {
+        let p=wing_point(if j==0 {-0.46} else {0.46},0.42,t,bank,pitch,r,cx,cy)
+        for i in 0..6 {
+            let size=r*(0.14-0.022*i.to_f64())
+            let ink=color(c,if i%2==0 {0x0b1b31} else {0x52e3eb},a)
+            c.shapes.push(Quad{kind:7,rect:rect(box(p.x-size,p.y-size,2.0*size,2.0*size)),radii:half(size)*0x0001000100010001,fill:ink})
+        }
+    }
+}
+
+priv fn ocean(mut c:Canvas,s:State) {
+    let t=s.phase*OCEAN_TAU
+    let z=smooth(s.scroll*0.89)
+    let cover=if s.opening {0.0} else if s.sonar {0.22} else {0.10+0.41*z}
+    let ink=color(c,0x001728,cover)
+    // Instance zero also carries the scene state consumed by every mesh cell.
+    c.shapes.push(Quad{kind:9,rect:rect(box(0.0,0.0,s.w,s.h)),extra:pair(s.phase,s.leave),fill:ink,end:pair(s.yaw,s.tilt),shadow:pair(s.scroll,cover)})
+    if s.leave<0.76 {
+        grid(mut c,10,18,5,3)
+        grid(mut c,11,1,32,5)
+        grid(mut c,12,54,14,1)
+        canvas_ray(mut c,s)
+        if s.opening {wing_wake(mut c,s);return}
+    }
+    if !s.sonar && !s.opening && s.scroll<0.32 {
+        c.shapes.push(Quad{kind:18,rect:rect(box(0.0,0.0,s.w*0.68,s.h*0.223)),extra:pair(s.phase,0.0),end:pair(s.yaw,s.tilt)})
+    }
+    if !s.sonar && s.scroll<1.4 {
+        for j in 0..4 {
+            let k=j.to_f64()
+            let drift=std.f64.sin(2.0*t+k)
+            let x=s.w*(0.102+0.072*k+0.018*drift-0.033*s.yaw)
+            let area=box(x,s.h*0.085,s.w*(0.021+0.011*drift),s.h*0.62)
+            let glow=color(c,0x85efff,(0.025+0.013*drift)*(1.0-z))
+            c.shapes.push(Quad{kind:16,rect:rect(area),fill:glow,extra:pair(0.08+0.038*k,drift)})
+        }
+        for i in 0..12 {
+            let k=i.to_f64()
+            let side=if i>=6 {1.0} else {-1.0}
+            let u=(i%6).to_f64()
+            let x=s.w*(0.5+side*(0.35+0.054*std.f64.sin(2.0*t+k*0.49)+0.036*std.f64.sin(3.0*k))-0.038*s.yaw)
+            let y=s.h*(0.34+0.036*u+0.086*std.f64.sin(3.0*t+k*0.44)-0.055*side-0.072*s.tilt)
+            let dx=x-(s.mx+0.5)*s.w
+            let dy=y-(s.my+0.5)*s.h
+            let repel=1.54*std.f64.exp(-(dx*dx+dy*dy)/16000.0)
+            let size=std.f64.min(51.0,s.w*0.05)*(0.64+0.31*std.f64.cos(k))
+            let a=0.9*(1.0-smooth(s.scroll))*s.leave
+            let fish=color(c,if side>0.0 {0xffde73} else {0xff7341},a)
+            let area=box(x+dx*repel-size*0.5,y+dy*repel-size*0.2,size,size*0.4)
+            // The 2D host has rounded rectangles only. These short strips
+            // give the fish their eyes and forked tails in fallback mode.
+            let eye=color(c,0x06182a,a)
+            let pupil=size*0.085
+            let eye_x=area.x+size*(0.465-side*0.28)
+            let tail=area.x+size*(0.46+side*0.39)
+            c.shapes.push(Quad{kind:13,rect:rect(area),fill:fish,extra:pair(side,t*8.0+k),radii:half(size*0.2)*0x0001000100010001})
+            c.shapes.push(Quad{kind:7,rect:rect(box(eye_x,area.y+size*0.11,pupil,pupil)),fill:eye,radii:half(pupil*0.5)*0x0001000100010001})
+            for m in 0..5 {
+                let f=m.to_f64()*0.051
+                c.shapes.push(Quad{kind:7,rect:rect(box(tail+side*f*size,area.y-size*f*0.5,0.062*size,size*(0.4+f))),fill:fish})
+            }
+        }
+    }
+    for i in 0..76 {
+        let k=i.to_f64()
+        let x=ocean_frac(k*0.618034+0.024*std.f64.sin(t+k)-s.yaw*0.055)*s.w
+        let y=ocean_frac(k*0.38335-3.0*s.phase+0.019*std.f64.cos(t*2.0+k)-0.06*s.scroll-0.084*s.tilt)*s.h
+        dot(mut c,x,y,0.6+(i%7).to_f64()*0.16,0xacecf7,0.14+0.14*std.f64.sin(k+t))
+    }
+}

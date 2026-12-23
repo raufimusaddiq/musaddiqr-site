@@ -1,0 +1,10 @@
+namespace reef
+
+test "glyph mask covers a real line and respects its baseline" {
+    let dot=Glyph{left:0.0,top: -1.0,advance:1.0,w:1,h:1,mask:[255u8]}
+    let font=Font{em:30,glyphs:[dot]}
+    let cells=Vec.filled<u8>(192*66,48)
+    row(mut cells.slice_mut(0,192*66),font," ",28)
+    assert cells[27*192+96]==49
+    assert cells[28*192+96]==48
+}

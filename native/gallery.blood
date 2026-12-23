@@ -184,8 +184,8 @@ priv fn gal_coffee(mut c:Canvas, s: State, mut hits: Vec<Hit>) {
     let row_size = if is_c { 15.5 } else { 17.0 }
     let status_size = if is_c { 14.5 } else { 15.5 }
     let body_copy = "Two records from Kopi Tuku arrived at 09:14. Should they count as the same purchase?"
-    let total = if s.coffee == 1u64 { "Rp 68.000" } else if s.coffee == 2u64 { "Rp 136.000" } else { "Rp 0" }
-    let status = if s.coffee == 1u64 { "Rp 68.000 spent. Both records support one entry." } else if s.coffee == 2u64 { "Rp 136.000 spent. Each record adds a separate expense." } else { "Choose how to record the expense." }
+    let total = coffee_total(s.coffee)
+    let status = if s.coffee == 1u64 { "$total spent. Both records support one entry." } else if s.coffee == 2u64 { "$total spent. Each record adds a separate expense." } else { "Choose how to record the expense." }
     let body_h = gal_para_h(mut c, body_copy, cw, body_size)
     let status_h = gal_para_h(mut c, status, cw, status_size)
     let head_rel = pad + 16.0
@@ -232,7 +232,7 @@ priv fn gal_share_h(mut c:Canvas, is_c: bool, tw: f64) -> f64 {
     let h3s = if is_c { 18.0 } else { 22.0 }
     let ps = if is_c { 14.5 } else { 16.0 }
     let caps = if is_c { 12.5 } else { 13.0 }
-    let copy = "The QR code opens the portfolio. Copy the link to share it directly."
+    let copy = SHARE_HELP
     let title_rel = ts * 0.82
     let addr_rel = title_rel + ts * 0.42 + ads * 1.05
     let btn_rel = addr_rel + ads * 0.6 + 14.0
@@ -254,7 +254,7 @@ priv fn gal_share(mut c:Canvas, s: State, mut hits: Vec<Hit>) {
     let h3s = if is_c { 18.0 } else { 22.0 }
     let ps = if is_c { 14.5 } else { 16.0 }
     let caps = if is_c { 12.5 } else { 13.0 }
-    let copy = "The QR code opens the portfolio. Copy the link to share it directly."
+    let copy = SHARE_HELP
     let img_col = inner_w * 0.39
     let gap_col = inner_w * 0.06
     let text_w = if is_c { inner_w } else { inner_w - img_col - gap_col }
@@ -292,7 +292,7 @@ priv fn gal_share(mut c:Canvas, s: State, mut hits: Vec<Hit>) {
     let para_rel = h3_rel + h3s * 0.35 + ps * 1.25
     text(mut c, "Share this site", tx, ty + title_rel, ts, BOLD, 0xedfff8, 1.0, 0)
     text(mut c, "musaddiqr.com", tx, ty + addr_rel, ads, BOLD, accent, 1.0, 0)
-    let btn_label = "Copy link"
+    let btn_label = SHARE_BUTTON
     let btn_w = measure(c, btn_label, 16.0, BOLD) + 52.0
     pill(mut c, s, mut hits, 28u64, btn_label, box(tx, ty + btn_rel, btn_w, 46.0), 0xff906c)
     text(mut c, "Share by QR code", tx, ty + h3_rel, h3s, BOLD, 0xedfff8, 1.0, 0)

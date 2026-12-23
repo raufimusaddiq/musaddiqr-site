@@ -1,0 +1,21 @@
+namespace reef
+
+// Test-only entry point. Link the exact unmodified shared source file into
+// each binary so both machines run the same sequence of review decisions.
+@export("repeat_email")
+pub fn repeat_email(copies:u32,distinct:bool,conflict:bool) -> u64 {
+    if copies>256 {return 0}
+    let bank=Evidence{purchase:1,rupiah:68000}
+    let receipts=Vec.with_capacity<Evidence>(copies.to_u64()+1)
+    for i in 0..copies.to_u64() {receipts.push(bank)}
+    receipts.push(Evidence{purchase:if distinct {2} else {1},rupiah:if conflict {64000} else {68000}})
+    ledger_total(receipts.view_of()) ?? std.u64.MAX
+}
+
+test "same ID, separate ID and conflicting amount at each replay count" {
+    for i in 1..257 {
+        assert repeat_email(i.to_u32(),false,false)==68000
+        assert repeat_email(i.to_u32(),true,false)==136000
+        assert repeat_email(i.to_u32(),false,true)==std.u64.MAX
+    }
+}

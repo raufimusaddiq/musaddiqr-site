@@ -1,0 +1,70 @@
+namespace reef
+
+// Purchase identity comes from the reviewer's decision. Two coffees may
+// have identical amounts and timestamps, so the amount cannot be the key.
+@derive(Copy)
+priv struct Evidence {
+    purchase:u64
+    rupiah:u64
+}
+
+priv fn ledger_total(records:[Evidence]) -> Option<u64> {
+    let total:u64=0
+    for i in 0..records.len() {
+        let current=records[i]
+        let duplicate=for j in 0..i {
+            if records[j].purchase==current.purchase {
+                if records[j].rupiah!=current.rupiah {return .None}
+                break true
+            }
+        } else {false}
+        if !duplicate {
+            if current.rupiah>std.u64.MAX-total {return .None}
+            total+=current.rupiah
+        }
+    }
+    .Some(total)
+}
+
+priv fn rupiah(amount:u64) -> str {
+    let digits="$amount"
+    let result="Rp "
+    for i in 0..digits.len() {
+        if i>0 && (digits.len()-i)%3==0 {result.push(".")}
+        result.push(digits[i..i+1])
+    }
+    result
+}
+
+priv fn coffee_total(choice:u64) -> str {
+    if choice==0 {return rupiah(0)}
+    let records:[Evidence;2]=[
+        Evidence{purchase:1,rupiah:68000},
+        Evidence{purchase:if choice==1 {1} else {2},rupiah:68000}
+    ]
+    let .Some(total)=ledger_total(records) else {return "Review needed"}
+    rupiah(total)
+}
+
+test "the coffee review uses integer rupiah and the assigned purchase IDs" {
+    assert coffee_total(0)=="Rp 0"
+    assert coffee_total(1)=="Rp 68.000"
+    assert coffee_total(2)=="Rp 136.000"
+    assert rupiah(12345678)=="Rp 12.345.678"
+}
+
+test "replaying the same evidence never adds a second expense" {
+    let coffee=Evidence{purchase:91,rupiah:68000}
+    let replays:[Evidence;100]=[coffee;100]
+    assert (ledger_total(replays) ?? 0)==68000
+    let other=Evidence{purchase:92,rupiah:68000}
+    let mixed:[Evidence;4]=[other,coffee,other,coffee]
+    assert (ledger_total(mixed) ?? 0)==136000
+}
+
+test "conflicting evidence and overflowing totals need review" {
+    let records:[Evidence;2]=[Evidence{purchase:1,rupiah:64000},Evidence{purchase:1,rupiah:68000}]
+    assert ledger_total(records).is_none()
+    let large:[Evidence;2]=[Evidence{purchase:1,rupiah:std.u64.MAX},Evidence{purchase:2,rupiah:1}]
+    assert ledger_total(large).is_none()
+}

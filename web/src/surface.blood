@@ -1,0 +1,253 @@
+namespace reef
+
+priv const SHARE_HELP:str="Scan the QR code to open the portfolio, or save the image to share it."
+priv const SHARE_BUTTON:str="Open image"
+
+priv struct Browser {
+    c:Canvas
+    s:State
+    hits:Vec<Hit>
+    now:u64 = 0
+    reveal:f64 = 1.0
+    down:bool = false
+    moved:bool = false
+    press:u64 = 0
+    px:f64 = 0.0
+    py:f64 = 0.0
+    prev_y:f64 = 0.0
+}
+
+@export("open_surface")
+pub fn open_surface(w:f32,h:f32,reduced:bool) -> u64 {
+    if !(w>0.0f32 && h>0.0f32) {return 0}
+    let s=State{w:w.to_f64(),h:h.to_f64(),reduced}
+    std.hot.box_new(Browser{c:canvas(),s,hits:Vec.with_capacity<Hit>(48)})
+}
+
+@export("close_surface")
+pub fn close_surface(handle:u64) -> bool {
+    std.hot.try_box_drop<Browser>(handle)
+}
+
+priv fn describe(s:State,id:u64) -> str {
+    if id>=14 && id<=19 {return gal_name(id-14)}
+    if id>=34 && id<=39 {return "${gal_name(id-34)} on GitHub"}
+    match id {
+        1=>"Dive into the reef"
+        2=>"Back to the top"
+        3=>"Selected work"
+        43=>"Work"
+        4=>"Agent workflows"
+        5=>"About"
+        6=>"Contact"
+        7=>if s.paused || s.reduced {"Play motion"} else {"Pause motion"}
+        8=>"Share"
+        9=>"Close"
+        10=>"Enlarge screenshot"
+        11=>"Try the coffee demo"
+        12=>"Same purchase"
+        13=>"Two purchases"
+        20=>"Handoff"
+        21=>"Review"
+        22=>"Watch"
+        23=>"Release"
+        24=>"All good"
+        25=>"Break it"
+        26=>"Privacy"
+        27=>"Terms"
+        28=>"Open image"
+        30=>"GitHub"
+        31=>"Résumé"
+        32=>"LinkedIn"
+        33=>"Email Raufi"
+        40=>"Adjust reef current"
+        41=>"Review screen"
+        51=>"Skip to portfolio"
+        42=>if s.sonar {"Back to reef"} else {"Sonar"}
+        _=>"Portfolio"
+    }
+}
+
+priv fn trigger(mut app:Browser,id:u64) {
+    if id==0 || id==28 || id==29 {return}
+    if id==7 && app.s.reduced {app.s.reduced=false;app.s.paused=false;return}
+    if (id==2 || id==290) && app.s.scroll<0.01 && !app.s.reduced && !app.s.paused {
+        app.s.opening=true
+        app.s.leave=0.0
+        app.s.target=0.0
+        app.reveal=1.0
+        return
+    }
+    if id==43 {action(mut app.s,3);return}
+    if id==40 {app.s.phase=mdl_wrap(app.s.phase+0.1);return}
+    if id==51 {app.reveal=1.0;app.s.leave=1.0;return}
+    if id==512 {action(mut app.s,42);return}
+    if id==275 {action(mut app.s,5);return}
+    if id==290 {action(mut app.s,2);return}
+    if id>=269 && id<=274 {
+        app.s.project=id-269
+        action(mut app.s,10)
+        return
+    }
+    action(mut app.s,id)
+    app.s.quit=false
+}
+
+priv fn scroll(mut app:Browser,dy:f64) {
+    if app.s.modal>0 || app.s.sonar || dy==0.0 {return}
+    if app.s.opening {action(mut app.s,1);return}
+    if app.s.leave>=0.48 {scroll_by(mut app.s,dy/app.s.h)}
+}
+
+priv fn at_point(app:Browser,x:f64,y:f64) -> u64 {
+    let id=hit(app.hits,x,y)
+    if id!=0 {return id}
+    for item in app.c.controls {
+        if item.id==512 || item.id==275 {
+            let r=item.area
+            if x>=r.x.to_f64() && y>=r.y.to_f64() && x<(r.x+r.w).to_f64() && y<(r.y+r.h).to_f64() {return item.id}
+        }
+    }
+    0
+}
+
+priv fn route(mut app:Browser,kind:u32,mods:u32,a:i32,b:i32) {
+    let x=a.to_f64()/16.0
+    let y=b.to_f64()/16.0
+    match kind {
+        2=>{
+            if x>0.0 && y>0.0 {
+                let old=last_page(app.s)
+                app.s.w=x
+                app.s.h=y
+                if app.s.target>=old-2.0 {
+                    app.s.target+=last_page(app.s)-old
+                    app.s.scroll=app.s.target
+                }
+            }
+        }
+        3=>{
+            if app.down && !app.s.drag {
+                if std.f64.abs(x-app.px)+std.f64.abs(y-app.py)>7.0 {app.moved=true}
+                if app.moved {scroll(mut app,app.prev_y-y)}
+                app.prev_y=y
+            }
+            if a<0 && b<0 && !app.down {
+                pointer(mut app.s,app.s.w*0.5,app.s.h*0.5)
+            } else {pointer(mut app.s,x,y)}
+        }
+        4=>{
+            pointer(mut app.s,x,y)
+            app.px=x
+            app.py=y
+            app.prev_y=y
+            app.down=true
+            app.moved=false
+            app.press=at_point(app,x,y)
+            if app.press==40 {
+                seek_tide(mut app.s,app.hits,x)
+                app.s.drag=true
+            }
+        }
+        5=>{
+            let id=app.press
+            if app.down && !app.moved && !app.s.drag && at_point(app,x,y)==id {trigger(mut app,id)}
+            app.down=false
+            app.s.drag=false
+        }
+        6=>scroll(mut app,-y)
+        7=>{
+            let id=key(mut app.s,a)
+            trigger(mut app,id)
+        }
+        12=>{app.down=false;app.s.drag=false}
+        17=>{if mods==1 && a>0 {trigger(mut app,a.to_u64())}}
+        _=>()
+    }
+}
+
+priv fn render(mut app:Browser) {
+    reset(mut app.c,app.s)
+    if app.s.modal>0 {
+        overlay(mut app.c,app.s,mut app.hits)
+    } else if app.reveal<0.81 {
+        app.hits.clear()
+        ocean(mut app.c,app.s)
+        app.hits.push(Hit{area:box(0.0,0.0,app.s.w,app.s.h),action:51})
+        header(mut app.c,app.s,mut app.hits)
+        signature(mut app.c,app.s,app.reveal)
+    } else {
+        draw(mut app.c,app.s,mut app.hits)
+        if !app.s.opening {signature(mut app.c,app.s,app.reveal)}
+    }
+    for h in app.hits {
+        let id=if h.action==3 && h.area.y<app.s.h*0.2 && app.s.scroll<0.32 {43} else {h.action}
+        if id==10 || id==0 || (id==9 && (h.area.w>50.0 || h.area.h>50.0)) {continue}
+        control(mut app.c,id,describe(app.s,id),h.area,false)
+    }
+}
+
+@export("step_surface")
+pub fn step_surface(handle:u64,now:u64,kind:u32,mods:u32,a:i32,b:i32,mut header:[u32]) -> u32 {
+    if header.len()<32 {return 0}
+    let .Some(app)=std.hot.try_box_take<Browser>(handle) else {return 0}
+    defer {std.hot.box_put(handle,move app)}
+    let dt=if app.now>0 && now>=app.now && now-app.now<5000000000 {(now-app.now).to_f64()/1000000000.0} else {0.0}
+    app.now=now
+    let entering=app.s.opening
+    route(mut app,kind,mods,a,b)
+    if app.s.modal==0 {step(mut app.s,dt)}
+    if entering && !app.s.opening {app.reveal=0.0}
+    else {app.reveal=clamp01(app.reveal+dt/1.73)}
+    if app.s.reduced || app.s.paused || app.s.sonar || app.s.target>0.0 || app.s.modal>0 {app.reveal=1.0}
+    render(mut app)
+    for i in 0..32 {header[i]=0}
+    header[0]=2
+    let traveling=std.f64.abs(app.s.scroll-app.s.target)>0.00005
+    if app.s.modal==0 && ((!app.s.paused && !app.s.reduced) || traveling) {header[1]=4}
+    header[2]=app.c.shapes.len().to_u32()
+    header[5]=app.c.runs.len().to_u32()
+    header[10]=app.c.words.len().to_u32()
+    header[11]=app.c.controls.len().to_u32()
+    header[12]=app.c.names.len().to_u32()
+    1
+}
+
+priv fn copy_plane<T:std.Copy>(src:[T],mut dst:[T]) -> u32 {
+    if dst.len()>=src.len() {let _=std.slice.copy_from<T>(mut dst,src)}
+    src.len().to_u32()
+}
+@export("read_surface_quads")
+pub fn read_surface_quads(handle:u64,mut out:[Quad]) -> u32 {
+    let .Some(app)=std.hot.try_box_take<Browser>(handle) else {return 0}
+    defer {std.hot.box_put(handle,move app)}
+    copy_plane(app.c.shapes.view_of(),mut out)
+}
+
+@export("read_surface_runs")
+pub fn read_surface_runs(handle:u64,mut out:[Run]) -> u32 {
+    let .Some(app)=std.hot.try_box_take<Browser>(handle) else {return 0}
+    defer {std.hot.box_put(handle,move app)}
+    copy_plane(app.c.runs.view_of(),mut out)
+}
+
+@export("read_surface_text")
+pub fn read_surface_text(handle:u64,mut out:[u8]) -> u32 {
+    let .Some(app)=std.hot.try_box_take<Browser>(handle) else {return 0}
+    defer {std.hot.box_put(handle,move app)}
+    copy_plane(app.c.words.view_of(),mut out)
+}
+
+@export("read_surface_controls")
+pub fn read_surface_controls(handle:u64,mut out:[Control]) -> u32 {
+    let .Some(app)=std.hot.try_box_take<Browser>(handle) else {return 0}
+    defer {std.hot.box_put(handle,move app)}
+    copy_plane(app.c.controls.view_of(),mut out)
+}
+
+@export("read_surface_names")
+pub fn read_surface_names(handle:u64,mut out:[u8]) -> u32 {
+    let .Some(app)=std.hot.try_box_take<Browser>(handle) else {return 0}
+    defer {std.hot.box_put(handle,move app)}
+    copy_plane(app.c.names.view_of(),mut out)
+}
